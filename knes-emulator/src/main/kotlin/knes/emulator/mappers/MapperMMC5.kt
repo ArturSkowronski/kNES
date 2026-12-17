@@ -14,7 +14,9 @@
 package knes.emulator.mappers
 
 import knes.emulator.NES
+import knes.emulator.Tile
 import knes.emulator.cpu.CPU
+import knes.emulator.ppu.PpuBusExtension
 import knes.emulator.rom.ROMData
 
 /**
@@ -27,18 +29,24 @@ import knes.emulator.rom.ROMData
  * - PRG-ROM: switchable in 8KB, 16KB or 32KB banks, four modes ($5100, $5114-$5117)
  * - PRG-RAM: 64KB in 8KB banks at $6000-$7FFF ($5113), and mappable in place of ROM
  *   anywhere in $8000-$DFFF; writable only when unlocked ($5102, $5103)
+ * - CHR-ROM: switchable in 1KB, 2KB, 4KB or 8KB banks ($5101, $5120-$5127, $5130),
+ *   with a second set of banks for the background when sprites are 8x16 ($5128-$512B)
  * - 8x8 -> 16 bit multiplier ($5205, $5206)
  *
  * The registers live at $5000-$5BFF. All but a few are write-only, and reading one of
  * those returns open bus, approximated here by the high byte of the address.
  *
+ * A cartridge with CHR-RAM instead of CHR-ROM gets 8KB of it, unbanked. No licensed
+ * game was built that way.
+ *
  * Reference: https://www.nesdev.org/wiki/MMC5
  */
-class MapperMMC5(nes: NES) : MapperDefault(nes) {
+class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
     // Configuration ($5100-$5103). Reset values as the hardware has them: 8KB PRG
     // banks, and PRG-RAM locked.
     private var prgMode: Int = 3
+    private var chrMode: Int = 0
     private var ramProtect1: Int = 1
     private var ramProtect2: Int = 2
 
@@ -46,6 +54,18 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
     // bank, which is where every game keeps its reset vector. The other ROM registers
     // are given the same.
     private val prgRegs: IntArray = intArrayOf(0x00, 0xFF, 0xFF, 0xFF, 0xFF)
+
+    // CHR bank registers: $5120-$5127 are set A, $5128-$512B set B. Each holds ten
+    // bits, a 1KB page number. How the byte written fills those bits depends on the
+    // CHR mode at the time, and so does which of them the mode in force later uses —
+    // the rest come straight from the PPU's address lines.
+    private val chrRegs: IntArray = IntArray(12)
+    private var chrHigh: Int = 0 // $5130
+    private var lastChrSetB: Boolean = false
+
+    // What the MMC5 has overheard of the PPU's own registers
+    private var sprites8x16: Boolean = false // $2000 bit 5
+    private var substitutions: Boolean = false // $2001 bits 3 and 4: rendering is on
 
     // Multiplier operands ($5205, $5206)
     private var multiplicand: Int = 0
@@ -61,7 +81,16 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
     private val windowIsRam: BooleanArray = BooleanArray(WINDOWS)
     private val windowBank: IntArray = IntArray(WINDOWS) { UNMAPPED }
 
+    // What each 1KB of the pattern tables shows. Sprites always read set A and find it
+    // in the PPU's own tiles. The background reads set B once sprites are 8x16, and
+    // $2007 reads whichever set was written last, so those two are kept apart.
+    private val spritePages: IntArray = IntArray(8) { UNMAPPED }
+    private val backgroundPages: IntArray = IntArray(8) { UNMAPPED }
+    private val dataPages: IntArray = IntArray(8) { UNMAPPED }
+    private val backgroundTiles: Array<Tile?> = arrayOfNulls(512)
+
     private var prgBankCount: Int = 0
+    private var chrPageCount: Int = 0
 
     override fun loadROM(romData: ROMData?) {
         this.rom = romData
@@ -71,6 +100,7 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
         }
 
         prgBankCount = rom!!.getRomBankCount() * 2
+        chrPageCount = rom!!.getVromBankCount() * 4
 
         // Map the power-on banks: with $5114-$5117 at $FF that is the last 8KB of the
         // ROM in every window, so the reset vector is in reach whatever the game does
@@ -78,18 +108,32 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
         windowBank.fill(UNMAPPED)
         updatePRGBanks()
 
+        spritePages.fill(UNMAPPED)
+        backgroundPages.fill(UNMAPPED)
+        dataPages.fill(UNMAPPED)
+        updateCHRBanks()
+
         // Trigger reset
         cpu!!.requestIrq(CPU.IRQ_RESET)
     }
 
     override fun write(address: Int, value: Short) {
+        val data = value.toInt() and 0xFF
+
         if (address < 0x5000) {
-            // RAM and the console's own registers — use default handling
+            // RAM and the console's own registers — use default handling. The MMC5
+            // listens in on two of them, and only at their real addresses: a write to
+            // one of the PPU's mirrors reaches the PPU and goes unheard here.
             super.write(address, value)
+            when (address) {
+                0x2000 -> {
+                    sprites8x16 = (data and 0x20) != 0
+                    updateCHRBanks()
+                }
+                0x2001 -> substitutions = (data and 0x18) != 0
+            }
             return
         }
-
-        val data = value.toInt() and 0xFF
 
         if (address >= 0x6000) {
             writePRG(address, data)
@@ -101,12 +145,28 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
                 prgMode = data and 0x03
                 updatePRGBanks()
             }
+            0x5101 -> {
+                chrMode = data and 0x03
+                updateCHRBanks()
+            }
             0x5102 -> ramProtect1 = data and 0x03
             0x5103 -> ramProtect2 = data and 0x03
             0x5113, 0x5114, 0x5115, 0x5116, 0x5117 -> {
                 prgRegs[address - 0x5113] = data
                 updatePRGBanks()
             }
+            in 0x5120..0x512B -> {
+                // The byte lands in the ten bits according to the size of a bank
+                chrRegs[address - 0x5120] = when (chrMode) {
+                    0 -> ((data and 0x7F) shl 3) or (data and 1)
+                    1 -> (data shl 2) or (data and 1)
+                    2 -> ((chrHigh and 1) shl 9) or (data shl 1) or (data and 1)
+                    else -> (chrHigh shl 8) or data
+                }
+                lastChrSetB = address >= 0x5128
+                updateCHRBanks()
+            }
+            0x5130 -> chrHigh = data and 0x03
             0x5205 -> multiplicand = data
             0x5206 -> multiplier = data
         }
@@ -212,6 +272,68 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
         }
     }
 
+    private fun updateCHRBanks() {
+        if (rom == null || chrPageCount == 0) return
+
+        // A bank is 8, 4, 2 or 1 pages. Within one, the PPU's address picks the page.
+        val within = (8 shr chrMode) - 1
+        val dataFromB = sprites8x16 && lastChrSetB
+
+        var changed = false
+        for (slot in 0..7) {
+            // Set A has a register for every slot; a bigger bank uses the last of its
+            // slots. Set B has four, so it repeats in both halves of the pattern tables.
+            val a = chrPage(chrRegs[slot or within], slot, within)
+            val b = chrPage(chrRegs[8 + ((slot or within) and 3)], slot, within)
+            val data = if (dataFromB) b else a
+
+            if (spritePages[slot] == a && backgroundPages[slot] == b && dataPages[slot] == data) continue
+            if (!changed) {
+                // Whatever is on screen so far was drawn with the old banks
+                ppu!!.triggerRendering()
+                changed = true
+            }
+
+            if (spritePages[slot] != a) {
+                spritePages[slot] = a
+                System.arraycopy(rom!!.getVromBankTiles(a shr 2), (a and 3) shl 6, ppu!!.ptTile!!, slot shl 6, 64)
+            }
+            if (backgroundPages[slot] != b) {
+                backgroundPages[slot] = b
+                System.arraycopy(rom!!.getVromBankTiles(b shr 2), (b and 3) shl 6, backgroundTiles, slot shl 6, 64)
+            }
+            if (dataPages[slot] != data) {
+                dataPages[slot] = data
+                System.arraycopy(rom!!.getVromBank(data shr 2), (data and 3) shl 10, ppuMem.mem, slot shl 10, 0x400)
+            }
+        }
+    }
+
+    private fun chrPage(reg: Int, slot: Int, within: Int): Int {
+        return ((reg and within.inv()) or (slot and within)) % chrPageCount
+    }
+
+    // --- The PPU's side of the cartridge ---
+
+    override fun backgroundTile(column: Int, row: Int, pattern: Int): Tile? {
+        // With 8x16 sprites the background has banks of its own. The MMC5 only makes
+        // the switch while it believes the PPU is rendering.
+        return if (sprites8x16 && substitutions) backgroundTiles[pattern] else null
+    }
+
+    override fun backgroundAttribute(column: Int, row: Int): Int = -1
+
+    override fun scanlineStarted(line: Int) {}
+
+    override fun renderingStopped() {}
+
+    override fun nametableWrite(table: Int, offset: Int, value: Int): Boolean = true
+
+    override fun patternWrite(address: Int, value: Int): Boolean {
+        // CHR-ROM cannot be written; only a cartridge with CHR-RAM takes the byte
+        return chrPageCount == 0
+    }
+
     override fun reset() {
         super.reset()
         // What the MMC5 does when it detects a reset: these and nothing else
@@ -219,6 +341,7 @@ class MapperMMC5(nes: NES) : MapperDefault(nes) {
         ramProtect1 = 1
         ramProtect2 = 2
         prgRegs[4] = 0xFF
+        chrHigh = 0
         updatePRGBanks()
     }
 

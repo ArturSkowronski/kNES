@@ -5,6 +5,8 @@ import io.kotest.matchers.shouldBe
 import knes.emulator.ROM
 import knes.emulator.TestCartridge
 import knes.emulator.TestConsole
+import knes.emulator.Tile
+import java.util.IdentityHashMap
 
 /**
  * A console with an MMC5 cartridge in it.
@@ -16,10 +18,14 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
     val console = TestConsole()
     val nes = console.nes
     val mapper = MapperMMC5(nes)
+    private val pageOfTile = IdentityHashMap<Tile, Int>()
 
     init {
         val rom = ROM({}, {})
         rom.load(TestCartridge(mapper = 5, prgBanks, chrBanks).numberPrgBanks().numberChrPages().file().absolutePath)
+        for (bank in 0 until rom.getVromBankCount()) {
+            rom.getVromBankTiles(bank).forEachIndexed { index, tile -> pageOfTile[tile] = bank * 4 + index / 64 }
+        }
         mapper.loadROM(rom)
         nes.cpu.setMapper(mapper)
         nes.ppu.setMapper(mapper)
@@ -29,6 +35,28 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
     fun write(address: Int, value: Int) = mapper.write(address, value.toShort())
 
     fun read(address: Int): Int = mapper.load(address).toInt() and 0xFF
+
+    // The pattern tables are eight 1 KB slots. These say which 1 KB page of CHR-ROM
+    // each of the PPU's three kinds of access finds in a slot.
+
+    /** The page sprites are drawn from. */
+    fun spritePage(slot: Int): Int = pageOfTile.getValue(nes.ppu.ptTile!![slot * 64])
+
+    /** The page the background is drawn from. */
+    fun backgroundPage(slot: Int): Int =
+        pageOfTile.getValue(mapper.backgroundTile(0, 0, slot * 64) ?: nes.ppu.ptTile!![slot * 64])
+
+    /** The page a read through `$2007` finds. */
+    fun dataPage(slot: Int): Int {
+        val memory = nes.ppuMemory
+        return (memory.load(slot * 0x400).toInt() and 0xFF) or ((memory.load(slot * 0x400 + 1).toInt() and 0xFF) shl 8)
+    }
+
+    fun spritePages(): List<Int> = (0..7).map { spritePage(it) }
+
+    fun backgroundPages(): List<Int> = (0..7).map { backgroundPage(it) }
+
+    fun dataPages(): List<Int> = (0..7).map { dataPage(it) }
 
     fun unlockRam() {
         write(0x5102, 0x02)
@@ -272,6 +300,247 @@ class MapperMMC5Test : FunSpec({
             bench.write(0x6000, 0x55)
 
             bench.read(0x6000) shouldBe 0
+        }
+    }
+
+    context("CHR banking") {
+        // 32 KB of CHR: thirty-two 1 KB pages, numbered 0 to 31.
+
+        test("mode 3 gives each of \$5120-\$5127 a 1 KB page") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+
+            for (i in 0..7) bench.write(0x5120 + i, 10 + i)
+
+            bench.spritePages() shouldBe listOf(10, 11, 12, 13, 14, 15, 16, 17)
+            bench.dataPages() shouldBe listOf(10, 11, 12, 13, 14, 15, 16, 17)
+        }
+
+        test("mode 2 has four 2 KB banks, numbered in 2 KB units") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 2)
+
+            bench.write(0x5121, 3)
+            bench.write(0x5123, 5)
+            bench.write(0x5125, 0)
+            bench.write(0x5127, 15)
+
+            bench.spritePages() shouldBe listOf(6, 7, 10, 11, 0, 1, 30, 31)
+        }
+
+        test("mode 1 has two 4 KB banks, numbered in 4 KB units") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 1)
+
+            bench.write(0x5123, 2)
+            bench.write(0x5127, 7)
+
+            bench.spritePages() shouldBe listOf(8, 9, 10, 11, 28, 29, 30, 31)
+        }
+
+        test("mode 0 has one 8 KB bank") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 0)
+
+            bench.write(0x5127, 3)
+
+            bench.spritePages() shouldBe listOf(24, 25, 26, 27, 28, 29, 30, 31)
+        }
+
+        test("a register the mode has no use for changes nothing") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 1)
+            bench.write(0x5123, 2)
+            bench.write(0x5127, 7)
+
+            bench.write(0x5120, 5)
+            bench.write(0x5125, 6)
+
+            bench.spritePages() shouldBe listOf(8, 9, 10, 11, 28, 29, 30, 31)
+        }
+
+        test("a page number past the end of the ROM wraps round") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+
+            bench.write(0x5120, 32 + 9)
+
+            bench.spritePage(0) shouldBe 9
+        }
+
+        test("a register keeps the page it was given when the mode changes") {
+            // Each register is ten bits wide and the mode decides which of them count,
+            // so a value written under one bank size is not reinterpreted under another.
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            bench.write(0x5127, 19) // page 19
+
+            bench.write(0x5101, 0) // one 8 KB bank: the one page 19 is in
+
+            bench.spritePages() shouldBe listOf(16, 17, 18, 19, 20, 21, 22, 23)
+        }
+
+        test("the background shares the sprites' banks while sprites are 8x8") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            bench.write(0x2000, 0x00)
+            bench.write(0x2001, 0x18)
+
+            bench.spritePages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+            bench.backgroundPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        }
+
+        test("with 8x16 sprites the background has \$5128-\$512B to itself") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            bench.write(0x2001, 0x18)
+
+            bench.write(0x2000, 0x20)
+
+            bench.spritePages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+            bench.backgroundPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+        }
+
+        test("the background set follows the bank size too") {
+            val bench = Mmc5Bench()
+            bench.write(0x2000, 0x20)
+            bench.write(0x2001, 0x18)
+
+            bench.write(0x5101, 2)
+            bench.write(0x5129, 4)
+            bench.write(0x512B, 9)
+            bench.backgroundPages() shouldBe listOf(8, 9, 18, 19, 8, 9, 18, 19)
+
+            bench.write(0x5101, 1)
+            bench.write(0x512B, 6)
+            bench.backgroundPages() shouldBe listOf(24, 25, 26, 27, 24, 25, 26, 27)
+
+            bench.write(0x5101, 0)
+            bench.write(0x512B, 2)
+            bench.backgroundPages() shouldBe listOf(16, 17, 18, 19, 20, 21, 22, 23)
+        }
+
+        test("the background keeps the sprites' banks until rendering is switched on") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            bench.write(0x2000, 0x20)
+
+            bench.write(0x2001, 0x00)
+            bench.backgroundPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+
+            bench.write(0x2001, 0x08)
+            bench.backgroundPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+        }
+
+        test("with 8x16 sprites \$2007 reads from whichever set was written last") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            bench.write(0x2000, 0x20)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            bench.dataPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+
+            bench.write(0x5120, 0)
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        }
+
+        test("with 8x8 sprites \$2007 reads the sprites' set whichever was written last") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        }
+
+        test("the sprite size is only heard at \$2000 itself, not at its mirrors") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            bench.write(0x2001, 0x18)
+
+            bench.write(0x2008, 0x20) // the PPU switches to 8x16; the MMC5 does not notice
+
+            bench.backgroundPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        }
+
+        test("CHR-ROM cannot be written through \$2007") {
+            val bench = Mmc5Bench()
+
+            bench.mapper.patternWrite(0x0000, 0xFF) shouldBe false
+        }
+    }
+
+    context("CHR banking with more than 256 KB") {
+        // 1 MB of CHR: 1024 pages, more than eight bits can number.
+
+        test("\$5130 supplies the top two bits of a 1 KB page number") {
+            val bench = Mmc5Bench(chrBanks = 128)
+            bench.write(0x5101, 3)
+
+            bench.write(0x5130, 0x02)
+            bench.write(0x5120, 0x05)
+
+            bench.dataPage(0) shouldBe 0x205
+        }
+
+        test("\$5130 supplies the top bit of a 2 KB bank number") {
+            val bench = Mmc5Bench(chrBanks = 128)
+            bench.write(0x5101, 2)
+
+            bench.write(0x5130, 0x01)
+            bench.write(0x5121, 0x82)
+
+            bench.dataPage(0) shouldBe 0x182 * 2
+            bench.dataPage(1) shouldBe 0x182 * 2 + 1
+        }
+
+        test("\$5130 is taken when the bank register is written, not when it is used") {
+            val bench = Mmc5Bench(chrBanks = 128)
+            bench.write(0x5101, 3)
+            bench.write(0x5130, 0x03)
+            bench.write(0x5120, 0x10)
+
+            bench.write(0x5130, 0x00)
+
+            bench.dataPage(0) shouldBe 0x310
+        }
+
+        test("4 KB and 8 KB banks reach the whole megabyte without \$5130") {
+            val bench = Mmc5Bench(chrBanks = 128)
+            bench.write(0x5130, 0x03) // ignored at these sizes
+
+            bench.write(0x5101, 1)
+            bench.write(0x5123, 0xFF)
+            bench.dataPage(0) shouldBe 0xFF * 4
+
+            bench.write(0x5101, 0)
+            bench.write(0x5127, 0x7F)
+            bench.dataPage(0) shouldBe 0x7F * 8
+        }
+    }
+
+    context("a cartridge with CHR-RAM") {
+        test("lets the pattern tables be written, and the bank registers leave them alone") {
+            val bench = Mmc5Bench(chrBanks = 0)
+            bench.mapper.patternWrite(0x0000, 0xFF) shouldBe true
+            bench.nes.ppuMemory.write(0x0010, 0x5A)
+
+            bench.write(0x5101, 3)
+            for (i in 0..7) bench.write(0x5120 + i, i + 1)
+
+            bench.nes.ppuMemory.load(0x0010).toInt() shouldBe 0x5A
+            bench.mapper.backgroundTile(0, 0, 0) shouldBe null
         }
     }
 
