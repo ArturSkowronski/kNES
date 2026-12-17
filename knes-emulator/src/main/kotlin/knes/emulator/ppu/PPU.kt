@@ -40,6 +40,12 @@ class PPU : PPUCycles {
     private val showSpr0Hit = false
     private var memoryMapper: MemoryMapper? = null
 
+    /** The installed mapper, if it is one that takes part in the PPU's fetches. */
+    private var busExtension: PpuBusExtension? = null
+
+    /** True while the nametables are arranged by [setNametableLayout] rather than [setMirroring]. */
+    private var cartridgeNametables = false
+
     fun setShowSoundBuffer(showSoundBuffer: Boolean) {
         this.showSoundBuffer = showSoundBuffer
     }
@@ -267,6 +273,7 @@ class PPU : PPUCycles {
         }
 
         currentMirroring = mirroring
+        cartridgeNametables = false
         triggerRendering()
 
         // Remove mirroring:
@@ -338,6 +345,73 @@ class PPU : PPUCycles {
         }
     }
 
+
+    /**
+     * Lets the cartridge decide what each of the four nametable slots shows.
+     *
+     * [setMirroring] covers the arrangements a board gets by wiring one address line.
+     * Some boards choose slot by slot, and have tables of their own to choose from: the
+     * MMC5 can put either half of the console's nametable RAM, its own extended RAM or
+     * a generated fill pattern at any of `$2000`, `$2400`, `$2800` and `$2C00`.
+     *
+     * Each argument is the table (0–3) to show in that slot. Tables 0 and 1 are the
+     * console's own RAM. What 2 and 3 hold is up to the cartridge: it fills them with
+     * [pokeNametable], and it is asked about every `$2007` write to any of the four
+     * through [PpuBusExtension.nametableWrite].
+     *
+     * Under this layout table `n` is always kept at `$2000 + n * $400` in PPU memory,
+     * whichever slots show it. [setMirroring] keeps its second table somewhere else
+     * depending on the arrangement, so a mapper should use one or the other, not both.
+     */
+    fun setNametableLayout(slot0: Int, slot1: Int, slot2: Int, slot3: Int) {
+        triggerRendering()
+
+        currentMirroring = -1
+        cartridgeNametables = true
+
+        ntable1[0] = slot0 and 3
+        ntable1[1] = slot1 and 3
+        ntable1[2] = slot2 and 3
+        ntable1[3] = slot3 and 3
+
+        val table = vramMirrorTable ?: IntArray(0x8000).also { vramMirrorTable = it }
+        for (i in 0..0x3fff) {
+            table[i] = i
+        }
+        for (slot in 0..3) {
+            defineMirrorRegion(0x2000 + (slot shl 10), 0x2000 + (ntable1[slot] shl 10), 0x400)
+        }
+        // $3000-$3EFF repeats the nametables as they are laid out, not as they are stored:
+        for (i in 0 until 0xf00) {
+            table[0x3000 + i] = table[0x2000 + i]
+        }
+        defineMirrorRegion(0x3f20, 0x3f00, 0x20)
+        defineMirrorRegion(0x3f40, 0x3f00, 0x20)
+        defineMirrorRegion(0x3f80, 0x3f00, 0x20)
+        defineMirrorRegion(0x3fc0, 0x3f00, 0x20)
+        for (i in 0..0x3fff) {
+            table[0x4000 + i] = table[i]
+        }
+    }
+
+    /**
+     * Stores a byte in a nametable on the cartridge's behalf.
+     *
+     * This is the cartridge's own memory changing underneath the PPU, not the CPU
+     * writing through `$2007`: the cartridge is not asked, and nothing else moves.
+     * Call [triggerRendering] first if lines already on screen must keep what they had.
+     *
+     * @param table which of the four tables (0–3)
+     * @param offset 0–`$3BF` is a tile, `$3C0`–`$3FF` an attribute byte
+     */
+    fun pokeNametable(table: Int, offset: Int, value: Int) {
+        ppuMem.mem[0x2000 + (table shl 10) + offset] = value.toShort()
+        if (offset < 0x3c0) {
+            nameTable[table]!!.writeTileIndex(offset, value)
+        } else {
+            nameTable[table]!!.writeAttrib(offset - 0x3c0, value)
+        }
+    }
 
     // Define a mirrored area in the address lookup table.
     // Assumes the regions don't overlap.
@@ -447,6 +521,9 @@ class PPU : PPUCycles {
             spr0HitY = -1
 
             if (f_bgVisibility == 1 || f_spVisibility == 1) {
+                // Visible line 0 is about to be fetched:
+                busExtension?.scanlineStarted(0)
+
                 // Update counters:
 
                 cntFV = regFV
@@ -473,6 +550,14 @@ class PPU : PPUCycles {
             }
         } else if (scanline >= 21 + vblankAdd && scanline <= 260) {
             // Render normally:
+
+            // The line about to be fetched, or 240 once the last one has been drawn:
+            val nextLine = scanline + 1 - 21
+            if (nextLine == 240) {
+                busExtension?.renderingStopped()
+            } else if (f_bgVisibility == 1 || f_spVisibility == 1) {
+                busExtension?.scanlineStarted(nextLine)
+            }
 
             if (f_bgVisibility == 1) {
                 if (!scanlineAlreadyRendered) {
@@ -1096,9 +1181,20 @@ class PPU : PPUCycles {
                         att = attrib[tile]
                     } else {
                         // Fetch data:
-                        t = ptTile!![baseTile + nameTable[curNt]!!.getTileIndex(cntHT, cntVT)]
+                        val pattern = baseTile + nameTable[curNt]!!.getTileIndex(cntHT, cntVT)
+                        val extension = busExtension
+                        if (extension == null) {
+                            t = ptTile!![pattern]
+                            att = nameTable[curNt]!!.getAttrib(cntHT, cntVT).toInt()
+                        } else {
+                            // The cartridge may answer either fetch itself:
+                            t = extension.backgroundTile(cntHT, cntVT, pattern) ?: ptTile!![pattern]
+                            att = extension.backgroundAttribute(cntHT, cntVT)
+                            if (att < 0) {
+                                att = nameTable[curNt]!!.getAttrib(cntHT, cntVT).toInt()
+                            }
+                        }
                         tpix = t!!.pix
-                        att = nameTable[curNt]!!.getAttrib(cntHT, cntVT).toInt()
                         scantile!![tile] = t!!
                         attrib[tile] = att
                     }
@@ -1429,6 +1525,27 @@ class PPU : PPUCycles {
     // update internally buffered data
     // appropriately.
     private fun writeMem(address: Int, value: Short) {
+        if (cartridgeNametables && address >= 0x2000 && address < 0x3000) {
+            // The cartridge laid these out, so table n lives at $2000 + n * $400
+            // whichever slots show it — and the cartridge may not want the byte.
+            val table = (address - 0x2000) shr 10
+            val offset = address and 0x3ff
+            if (busExtension?.nametableWrite(table, offset, value.toInt() and 0xff) == false) {
+                return
+            }
+            ppuMem.write(address, value)
+            if (offset < 0x3c0) {
+                nameTableWrite(table, offset, value)
+            } else {
+                attribTableWrite(table, offset - 0x3c0, value)
+            }
+            return
+        }
+        if (address < 0x2000 && busExtension?.patternWrite(address, value.toInt() and 0xff) == false) {
+            // Patterns in ROM: there is nothing there to write to.
+            return
+        }
+
         ppuMem.write(address, value)
 
         // Update internally buffered data:
@@ -1794,6 +1911,7 @@ class PPU : PPUCycles {
         mapperIrqCounter = 0
 
         currentMirroring = -1
+        cartridgeNametables = false
 
         firstWrite = true
         requestEndFrame = false
@@ -1850,5 +1968,6 @@ class PPU : PPUCycles {
 
     fun setMapper(memMapper: MemoryMapper) {
         this.memoryMapper = memMapper
+        this.busExtension = memMapper as? PpuBusExtension
     }
 }
