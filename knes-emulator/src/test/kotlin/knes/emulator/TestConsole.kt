@@ -17,13 +17,16 @@ class TestConsole(config: NesConfig = NesConfig.HEADLESS) {
     /** The most recent complete frame, 256 pixels by 240 lines. */
     val frame = IntArray(256 * 240)
 
+    /** The buttons held down on the first controller, by their [InputHandler] numbers. */
+    val held = HashSet<Int>()
+
     val nes: NES = NES(
         object : NesHost {
             override fun sendErrorMsg(message: String) { errors += message }
             override fun sendDebugMessage(message: String) {}
             override fun destroy() {}
             override fun getJoy1(): InputHandler = object : InputHandler {
-                override fun getKeyState(padKey: Int): Short = 0x40
+                override fun getKeyState(padKey: Int): Short = if (padKey in held) 0x41 else 0x40
             }
             override fun getJoy2(): InputHandler? = null
             override fun getTimer(): HiResTimer = HiResTimer()

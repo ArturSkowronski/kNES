@@ -247,8 +247,9 @@ called in a loop, which is what stepped execution already was.
 Some tests need a commercial ROM (MMC1 bank switching, PPU rendering, the campaign
 benchmark). Those ROMs cannot be redistributed, so the suites **skip themselves** when
 `roms/` is absent — CI stays green and a developer with the files gets the coverage.
-Any MMC5 ROM dropped into `roms/` (Castlevania III, say) is picked up by its header and
-gets a boot-and-draw smoke test of its own.
+Any MMC5 ROM dropped into `roms/` is picked up by its header and gets a boot-and-draw
+smoke test of its own. Castlevania III (US) has a suite to itself, which plays it from
+power-on into its first stage: point `CV3_ROM` at the file.
 
 ```bash
 ./gradlew test
