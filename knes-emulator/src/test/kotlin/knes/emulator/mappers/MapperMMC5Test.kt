@@ -62,6 +62,14 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
         write(0x5102, 0x02)
         write(0x5103, 0x01)
     }
+
+    /** The PPU fetches visible scanlines [lines], as it reports them to the cartridge. */
+    fun scanlines(lines: IntRange) {
+        for (line in lines) mapper.scanlineStarted(line)
+    }
+
+    /** Whether the cartridge is holding the CPU's /IRQ line low. */
+    val irq: Boolean get() = nes.cpu.irqLine
 }
 
 class MapperMMC5Test : FunSpec({
@@ -541,6 +549,220 @@ class MapperMMC5Test : FunSpec({
 
             bench.nes.ppuMemory.load(0x0010).toInt() shouldBe 0x5A
             bench.mapper.backgroundTile(0, 0, 0) shouldBe null
+        }
+    }
+
+    context("scanline IRQ") {
+        test("fires when the count of scanlines reaches the target") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 3)
+            bench.write(0x5204, 0x80)
+
+            bench.scanlines(0..2)
+            bench.irq shouldBe false
+
+            bench.scanlines(3..3)
+            bench.irq shouldBe true
+        }
+
+        test("stays asserted until the status register is read") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 3)
+            bench.write(0x5204, 0x80)
+
+            bench.scanlines(0..10)
+            bench.irq shouldBe true
+
+            bench.read(0x5204) shouldBe 0xC0 // pending, in frame
+            bench.irq shouldBe false
+            bench.read(0x5204) shouldBe 0x40 // acknowledged by the first read
+        }
+
+        test("becomes pending while disabled, and reaches the CPU once enabled") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 3)
+            bench.write(0x5204, 0x00)
+
+            bench.scanlines(0..3)
+            bench.irq shouldBe false
+
+            bench.write(0x5204, 0x80)
+            bench.irq shouldBe true
+        }
+
+        test("is withdrawn from the CPU when disabled, but stays pending") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 3)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..3)
+
+            bench.write(0x5204, 0x00)
+
+            bench.irq shouldBe false
+            bench.read(0x5204) shouldBe 0xC0
+        }
+
+        test("never fires for a target of zero") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 0)
+            bench.write(0x5204, 0x80)
+
+            bench.scanlines(0..239)
+
+            bench.irq shouldBe false
+            bench.read(0x5204) shouldBe 0x40
+        }
+
+        test("can fire again further down the same frame") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 10)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..10)
+            bench.read(0x5204)
+
+            bench.write(0x5203, 20)
+            bench.scanlines(11..19)
+            bench.irq shouldBe false
+
+            bench.scanlines(20..20)
+            bench.irq shouldBe true
+        }
+
+        test("counts from the first scanline seen, not from the top of the screen") {
+            // Rendering switched on part of the way down: the MMC5 has no idea where
+            // the PPU is, only that fetches have started.
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 2)
+            bench.write(0x5204, 0x80)
+
+            bench.scanlines(100..101)
+            bench.irq shouldBe false
+
+            bench.scanlines(102..102)
+            bench.irq shouldBe true
+        }
+
+        test("starts counting again in the next frame") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 5)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..239)
+            bench.read(0x5204)
+            bench.mapper.renderingStopped()
+
+            bench.scanlines(0..4)
+            bench.irq shouldBe false
+
+            bench.scanlines(5..5)
+            bench.irq shouldBe true
+        }
+
+        test("the in-frame flag follows the PPU into and out of the picture") {
+            val bench = Mmc5Bench()
+            bench.read(0x5204) shouldBe 0x00
+
+            bench.scanlines(0..0)
+            bench.read(0x5204) shouldBe 0x40
+
+            bench.scanlines(1..239)
+            bench.mapper.renderingStopped()
+            bench.read(0x5204) shouldBe 0x00
+        }
+
+        test("an IRQ nobody acknowledged is dropped when the next frame's first scanline arrives") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 5)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..239)
+            bench.mapper.renderingStopped()
+            bench.irq shouldBe true
+
+            bench.scanlines(0..0)
+
+            bench.irq shouldBe false
+        }
+
+        test("the CPU fetching the NMI vector ends the frame and acknowledges the IRQ") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 5)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..5)
+            bench.irq shouldBe true
+
+            bench.read(0xFFFA)
+
+            bench.irq shouldBe false
+            bench.read(0x5204) shouldBe 0x00
+        }
+
+        test("a sprite DMA does the same") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 5)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..5)
+
+            bench.write(0x4014, 0x02)
+
+            bench.irq shouldBe false
+            bench.read(0x5204) shouldBe 0x00
+        }
+
+        test("switching rendering off takes the MMC5 out of the frame") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x18)
+            bench.scanlines(0..50)
+
+            bench.write(0x2001, 0x00)
+
+            bench.read(0x5204) shouldBe 0x00
+        }
+
+        test("switching rendering back on restarts the count and acknowledges the IRQ") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x18)
+            bench.write(0x5203, 5)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..5)
+            bench.irq shouldBe true
+            bench.write(0x2001, 0x00)
+
+            bench.write(0x2001, 0x08)
+            bench.irq shouldBe false
+
+            // The next scanline is number 0 again, so the fifth after it is the target.
+            bench.scanlines(60..64)
+            bench.irq shouldBe false
+            bench.scanlines(65..65)
+            bench.irq shouldBe true
+        }
+
+        test("a reset disables the IRQ") {
+            val bench = Mmc5Bench()
+            bench.write(0x5203, 3)
+            bench.write(0x5204, 0x80)
+            bench.scanlines(0..3)
+
+            bench.mapper.reset()
+
+            bench.irq shouldBe false
+        }
+
+        test("is driven by the PPU's own scanlines") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x08) // background on
+            bench.write(0x5203, 100)
+            bench.write(0x5204, 0x80)
+            val ppu = bench.nes.ppu
+
+            // 21 scanlines of vertical blank and pre-render, then lines 0 to 99: the
+            // dot before line 100 begins, nothing has happened yet.
+            ppu.setCycles((21 + 100) * 341 - 1)
+            ppu.emulateCycles()
+            bench.irq shouldBe false
+
+            ppu.setCycles(1)
+            ppu.emulateCycles()
+            bench.irq shouldBe true
         }
     }
 

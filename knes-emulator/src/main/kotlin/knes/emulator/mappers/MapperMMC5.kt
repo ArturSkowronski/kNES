@@ -31,6 +31,7 @@ import knes.emulator.rom.ROMData
  *   anywhere in $8000-$DFFF; writable only when unlocked ($5102, $5103)
  * - CHR-ROM: switchable in 1KB, 2KB, 4KB or 8KB banks ($5101, $5120-$5127, $5130),
  *   with a second set of banks for the background when sprites are 8x16 ($5128-$512B)
+ * - Scanline counter with IRQ ($5203, $5204), and the "in frame" flag
  * - 8x8 -> 16 bit multiplier ($5205, $5206)
  *
  * The registers live at $5000-$5BFF. All but a few are write-only, and reading one of
@@ -66,6 +67,15 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
     // What the MMC5 has overheard of the PPU's own registers
     private var sprites8x16: Boolean = false // $2000 bit 5
     private var substitutions: Boolean = false // $2001 bits 3 and 4: rendering is on
+
+    // Scanline counter ($5203, $5204). The MMC5 counts the scanlines it sees the PPU
+    // fetch, starting from zero at the first, and raises "pending" when the count
+    // reaches the target. Pending reaches the CPU only while the IRQ is enabled.
+    private var irqTarget: Int = 0
+    private var irqEnabled: Boolean = false
+    private var irqPending: Boolean = false
+    private var inFrame: Boolean = false
+    private var scanlineCounter: Int = 0
 
     // Multiplier operands ($5205, $5206)
     private var multiplicand: Int = 0
@@ -122,7 +132,7 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
         if (address < 0x5000) {
             // RAM and the console's own registers — use default handling. The MMC5
-            // listens in on two of them, and only at their real addresses: a write to
+            // listens in on a few of them, and only at their real addresses: a write to
             // one of the PPU's mirrors reaches the PPU and goes unheard here.
             super.write(address, value)
             when (address) {
@@ -130,7 +140,19 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
                     sprites8x16 = (data and 0x20) != 0
                     updateCHRBanks()
                 }
-                0x2001 -> substitutions = (data and 0x18) != 0
+                0x2001 -> {
+                    val rendering = (data and 0x18) != 0
+                    if (!rendering) {
+                        // The PPU stops fetching, so the frame is over as far as
+                        // the MMC5 can tell
+                        inFrame = false
+                    } else if (!substitutions) {
+                        // Rendering switched on: scanlines count from zero again
+                        leaveFrame()
+                    }
+                    substitutions = rendering
+                }
+                0x4014 -> leaveFrame() // sprite DMA
             }
             return
         }
@@ -167,6 +189,11 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
                 updateCHRBanks()
             }
             0x5130 -> chrHigh = data and 0x03
+            0x5203 -> irqTarget = data
+            0x5204 -> {
+                irqEnabled = (data and 0x80) != 0
+                updateIrqLine()
+            }
             0x5205 -> multiplicand = data
             0x5206 -> multiplier = data
         }
@@ -176,6 +203,11 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         val addr = address and 0xFFFF
 
         if (addr >= 0x6000) {
+            if (addr == 0xFFFA || addr == 0xFFFB) {
+                // The CPU is fetching the NMI vector, which the MMC5 takes to mean
+                // vertical blank has begun
+                leaveFrame()
+            }
             // PRG-ROM or PRG-RAM, whichever is mapped
             return cpuMemArray!![addr]
         }
@@ -184,6 +216,13 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         }
 
         return when (addr) {
+            0x5204 -> {
+                // Bit 7: IRQ pending. Bit 6: in frame. Reading acknowledges the IRQ.
+                val status = (if (irqPending) 0x80 else 0) or (if (inFrame) 0x40 else 0)
+                irqPending = false
+                updateIrqLine()
+                status
+            }
             0x5205 -> (multiplicand * multiplier) and 0xFF
             0x5206 -> (multiplicand * multiplier) shr 8
             else -> addr shr 8 // write-only or unused: open bus
@@ -323,9 +362,40 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
     override fun backgroundAttribute(column: Int, row: Int): Int = -1
 
-    override fun scanlineStarted(line: Int) {}
+    override fun scanlineStarted(line: Int) {
+        if (!inFrame) {
+            // The first scanline since rendering began. The count starts here, at
+            // zero, wherever on the screen that happens to be.
+            inFrame = true
+            scanlineCounter = 0
+            irqPending = false
+        } else {
+            scanlineCounter = (scanlineCounter + 1) and 0xFF
+            // A target of zero never matches
+            if (scanlineCounter == irqTarget && irqTarget != 0) {
+                irqPending = true
+            }
+        }
+        updateIrqLine()
+    }
 
-    override fun renderingStopped() {}
+    override fun renderingStopped() {
+        // Pending survives the end of the frame; only an acknowledgement clears it
+        inFrame = false
+    }
+
+    /** Vertical blank, as far as the MMC5 can tell: out of frame, IRQ acknowledged, count reset. */
+    private fun leaveFrame() {
+        inFrame = false
+        irqPending = false
+        scanlineCounter = 0
+        updateIrqLine()
+    }
+
+    /** The MMC5 holds /IRQ low for as long as an IRQ is both pending and enabled. */
+    private fun updateIrqLine() {
+        cpu!!.irqLine = irqPending && irqEnabled
+    }
 
     override fun nametableWrite(table: Int, offset: Int, value: Int): Boolean = true
 
@@ -342,7 +412,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         ramProtect2 = 2
         prgRegs[4] = 0xFF
         chrHigh = 0
+        irqEnabled = false
         updatePRGBanks()
+        updateIrqLine()
     }
 
     companion object {
