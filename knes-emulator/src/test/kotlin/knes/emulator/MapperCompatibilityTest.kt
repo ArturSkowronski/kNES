@@ -3,6 +3,8 @@ package knes.emulator
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import knes.emulator.input.InputHandler
+import knes.emulator.mappers.MapperMMC1
+import knes.emulator.mappers.MapperMMC5
 import knes.emulator.producers.MapperProducer
 import knes.emulator.utils.HiResTimer
 import java.io.File
@@ -44,10 +46,39 @@ class MapperCompatibilityTest : FunSpec({
     test("the supported set and the factory agree") {
         // These used to be two lists — a when block and a membership check — which is
         // exactly how such a pair drifts apart.
-        MapperProducer.SUPPORTED shouldBe setOf(MapperProducer.NROM, MapperProducer.MMC1)
+        MapperProducer.SUPPORTED shouldBe setOf(MapperProducer.NROM, MapperProducer.MMC1, MapperProducer.MMC5)
         MapperProducer.isSupported(MapperProducer.NROM) shouldBe true
         MapperProducer.isSupported(MapperProducer.MMC1) shouldBe true
+        MapperProducer.isSupported(MapperProducer.MMC5) shouldBe true
         MapperProducer.isSupported(4) shouldBe false
+    }
+
+    test("the ROM's own table of mappers says what the factory says") {
+        for (mapper in ROM.mapperSupported.indices) {
+            ROM.mapperSupported[mapper] shouldBe MapperProducer.isSupported(mapper)
+        }
+        ROM.mapperName[MapperProducer.NROM] shouldBe "NROM"
+        ROM.mapperName[MapperProducer.MMC1] shouldBe "MMC1"
+        ROM.mapperName[MapperProducer.MMC5] shouldBe "MMC5"
+        ROM.mapperName[4] shouldBe "Unknown Mapper"
+    }
+
+    test("each supported mapper number gets its own implementation, without complaint") {
+        val implementations = mapOf(
+            MapperProducer.MMC1 to MapperMMC1::class,
+            MapperProducer.MMC5 to MapperMMC5::class,
+        )
+        for ((mapper, implementation) in implementations) {
+            val errors = mutableListOf<String>()
+            val nes = NES(host(errors), NesConfig.HEADLESS)
+
+            nes.loadRom(inesFile(mapper, directory = createTempDirectory()).absolutePath) shouldBe true
+
+            nes.memoryMapper!!::class shouldBe implementation
+            nes.isMapperSupported shouldBe true
+            nes.romIdentity!!.mapperId shouldBe mapper
+            errors shouldBe emptyList()
+        }
     }
 
     test("a supported mapper loads and says so") {

@@ -3,7 +3,6 @@ package knes.emulator.mappers
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import knes.emulator.ByteBuffer
-import knes.emulator.ROM
 import knes.emulator.TestCartridge
 import knes.emulator.TestConsole
 import knes.emulator.Tile
@@ -18,20 +17,18 @@ import java.util.IdentityHashMap
 private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4, prepare: TestCartridge.() -> Unit = {}) {
     val console = TestConsole()
     val nes = console.nes
-    val mapper = MapperMMC5(nes)
+    val mapper: MapperMMC5
     private val pageOfTile = IdentityHashMap<Tile, Int>()
 
     init {
         val cartridge = TestCartridge(mapper = 5, prgBanks, chrBanks).numberPrgBanks().numberChrPages().apply(prepare)
-        val rom = ROM({}, {})
-        rom.load(cartridge.file().absolutePath)
+        check(nes.loadRom(cartridge.file().absolutePath)) { "the test cartridge did not load" }
+        mapper = nes.memoryMapper as MapperMMC5
+
+        val rom = mapper.rom!!
         for (bank in 0 until rom.getVromBankCount()) {
             rom.getVromBankTiles(bank).forEachIndexed { index, tile -> pageOfTile[tile] = bank * 4 + index / 64 }
         }
-        mapper.loadROM(rom)
-        nes.cpu.setMapper(mapper)
-        nes.ppu.setMapper(mapper)
-        nes.memoryMapper = mapper
     }
 
     fun write(address: Int, value: Int) = mapper.write(address, value.toShort())

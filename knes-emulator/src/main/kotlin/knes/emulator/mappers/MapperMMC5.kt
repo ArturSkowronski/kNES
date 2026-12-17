@@ -46,6 +46,16 @@ import knes.emulator.rom.ROMData
  * A cartridge with CHR-RAM instead of CHR-ROM gets 8KB of it, unbanked. No licensed
  * game was built that way.
  *
+ * Not emulated:
+ * - TODO: vertical split mode ($5200-$5202). Used by the intro of Uchuu Keibitai SDF
+ *   and the ending of Bandit Kings of Ancient China, and by nothing else.
+ * - TODO: expansion audio ($5000-$5015): two pulse channels and a PCM channel. Writes
+ *   are accepted and ignored, and the status registers read as silent. Castlevania III
+ *   (US) does not use it; Just Breed, Metal Slader Glory and a few others do, and will
+ *   be missing those voices.
+ * - Battery saves. PRG-RAM lasts as long as the session and goes into savestates, but
+ *   kNES has no mechanism for writing a cartridge's RAM to disk yet.
+ *
  * Reference: https://www.nesdev.org/wiki/MMC5
  */
 class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
@@ -347,6 +357,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
                 updateIrqLine()
                 status
             }
+            // Expansion audio is not emulated: no PCM IRQ, and both pulse channels'
+            // length counters at zero, which is what a game waiting on them wants to see
+            0x5010, 0x5015 -> 0
             0x5205 -> (multiplicand * multiplier) and 0xFF
             0x5206 -> (multiplicand * multiplier) shr 8
             else -> addr shr 8 // write-only or unused: open bus
