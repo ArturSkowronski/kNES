@@ -83,6 +83,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
     // the rest come straight from the PPU's address lines.
     private val chrRegs: IntArray = IntArray(12)
     private var chrHigh: Int = 0 // $5130
+
+    // Whether set B was the one written last. It matters to $2007 alone, and only
+    // while sprites are 8x16: with 8x8 sprites the MMC5 does not keep track.
     private var lastChrSetB: Boolean = false
 
     // What the MMC5 has overheard of the PPU's own registers
@@ -261,6 +264,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
             when (address) {
                 0x2000 -> {
                     sprites8x16 = (data and 0x20) != 0
+                    // With 8x8 sprites the second set of bank registers is out of
+                    // use, and the MMC5 forgets that it was ever written last
+                    if (!sprites8x16) lastChrSetB = false
                     updateCHRBanks()
                 }
                 0x2001 -> {
@@ -333,7 +339,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
                     2 -> ((chrHigh and 1) shl 9) or (data shl 1) or (data and 1)
                     else -> (chrHigh shl 8) or data
                 }
-                lastChrSetB = address >= 0x5128
+                // Which set was written last decides where $2007 reads from, but only
+                // 8x16 sprites give the second set a say: with 8x8 it is not noted
+                lastChrSetB = sprites8x16 && address >= 0x5128
                 updateCHRBanks()
             }
             0x5130 -> chrHigh = data and 0x03

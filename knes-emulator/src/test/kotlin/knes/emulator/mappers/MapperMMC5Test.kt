@@ -542,6 +542,41 @@ class MapperMMC5Test : FunSpec({
             bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
         }
 
+        test("going to 8x8 sprites makes the MMC5 forget which set was written last") {
+            // As measured on a cartridge: back in 8x16, $2007 stays with the sprites'
+            // set until the background's is written again
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            bench.write(0x2000, 0x20)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+            bench.dataPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+
+            bench.write(0x2000, 0x00)
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+
+            bench.write(0x2000, 0x20)
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+
+            bench.write(0x512B, 23)
+            bench.dataPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+        }
+
+        test("a write to the background's set while sprites are 8x8 does not count as the last") {
+            val bench = Mmc5Bench()
+            bench.write(0x5101, 3)
+            bench.write(0x2000, 0x00)
+            for (i in 0..7) bench.write(0x5120 + i, i)
+            for (i in 0..3) bench.write(0x5128 + i, 20 + i)
+
+            bench.write(0x2000, 0x20)
+
+            // The registers took their values all the same
+            bench.write(0x2001, 0x18)
+            bench.backgroundPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+            bench.dataPages() shouldBe listOf(0, 1, 2, 3, 4, 5, 6, 7)
+        }
+
         test("the sprite size is only heard at \$2000 itself, not at its mirrors") {
             val bench = Mmc5Bench()
             bench.write(0x5101, 3)
