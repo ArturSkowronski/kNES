@@ -1,0 +1,320 @@
+package knes.emulator.mappers
+
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import knes.emulator.ROM
+import knes.emulator.TestCartridge
+import knes.emulator.TestConsole
+
+/**
+ * A console with an MMC5 cartridge in it.
+ *
+ * Every 8 KB of PRG-ROM is filled with its own bank number and every 1 KB of CHR-ROM
+ * with its own page number, so a single read says what is mapped where.
+ */
+private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
+    val console = TestConsole()
+    val nes = console.nes
+    val mapper = MapperMMC5(nes)
+
+    init {
+        val rom = ROM({}, {})
+        rom.load(TestCartridge(mapper = 5, prgBanks, chrBanks).numberPrgBanks().numberChrPages().file().absolutePath)
+        mapper.loadROM(rom)
+        nes.cpu.setMapper(mapper)
+        nes.ppu.setMapper(mapper)
+        nes.memoryMapper = mapper
+    }
+
+    fun write(address: Int, value: Int) = mapper.write(address, value.toShort())
+
+    fun read(address: Int): Int = mapper.load(address).toInt() and 0xFF
+
+    fun unlockRam() {
+        write(0x5102, 0x02)
+        write(0x5103, 0x01)
+    }
+}
+
+class MapperMMC5Test : FunSpec({
+
+    context("PRG banking") {
+        // 128 KB of PRG: sixteen 8 KB banks, numbered 0 to 15.
+
+        test("powers on in 8 KB mode with the last bank at \$E000") {
+            val bench = Mmc5Bench()
+
+            bench.read(0xE000) shouldBe 15
+            bench.read(0xFFFF) shouldBe 15
+        }
+
+        test("mode 3 gives each of the four registers an 8 KB bank") {
+            val bench = Mmc5Bench()
+            bench.write(0x5100, 3)
+
+            bench.write(0x5114, 0x81)
+            bench.write(0x5115, 0x82)
+            bench.write(0x5116, 0x83)
+            bench.write(0x5117, 0x84)
+
+            bench.read(0x8000) shouldBe 1
+            bench.read(0x9FFF) shouldBe 1
+            bench.read(0xA000) shouldBe 2
+            bench.read(0xC000) shouldBe 3
+            bench.read(0xE000) shouldBe 4
+            bench.read(0xFFFF) shouldBe 4
+        }
+
+        test("mode 2 has 16 KB at \$8000, then 8 KB at \$C000 and at \$E000") {
+            val bench = Mmc5Bench()
+            bench.write(0x5100, 2)
+
+            bench.write(0x5115, 0x85) // bit 0 is ignored: banks 4 and 5
+            bench.write(0x5116, 0x87)
+            bench.write(0x5117, 0x89)
+
+            bench.read(0x8000) shouldBe 4
+            bench.read(0xA000) shouldBe 5
+            bench.read(0xC000) shouldBe 7
+            bench.read(0xE000) shouldBe 9
+        }
+
+        test("mode 1 has 16 KB at \$8000 and 16 KB at \$C000") {
+            val bench = Mmc5Bench()
+            bench.write(0x5100, 1)
+
+            bench.write(0x5115, 0x83) // banks 2 and 3
+            bench.write(0x5117, 0x8D) // banks 12 and 13
+
+            bench.read(0x8000) shouldBe 2
+            bench.read(0xA000) shouldBe 3
+            bench.read(0xC000) shouldBe 12
+            bench.read(0xE000) shouldBe 13
+        }
+
+        test("mode 0 has one 32 KB bank") {
+            val bench = Mmc5Bench()
+            bench.write(0x5100, 0)
+
+            bench.write(0x5117, 0x87) // bits 1 and 0 are ignored: banks 4 to 7
+
+            bench.read(0x8000) shouldBe 4
+            bench.read(0xA000) shouldBe 5
+            bench.read(0xC000) shouldBe 6
+            bench.read(0xE000) shouldBe 7
+        }
+
+        test("a bank number past the end of the ROM wraps round") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5114, 0x80 or 21)
+
+            bench.read(0x8000) shouldBe 21 - 16
+        }
+
+        test("changing the mode re-reads the registers as they stand") {
+            val bench = Mmc5Bench()
+            bench.write(0x5114, 0x81)
+            bench.write(0x5115, 0x86)
+            bench.read(0x8000) shouldBe 1
+
+            bench.write(0x5100, 2) // now $5115 covers $8000 as well
+
+            bench.read(0x8000) shouldBe 6
+            bench.read(0xA000) shouldBe 7
+        }
+
+        test("\$5117 maps ROM whatever its top bit says") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+
+            bench.write(0x5117, 0x03)
+            bench.write(0xE000, 0x55)
+
+            bench.read(0xE000) shouldBe 3
+        }
+
+        test("the bank shows in CPU memory too, for tools that read it directly") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5114, 0x86)
+
+            bench.nes.cpuMemory.load(0x8000).toInt() shouldBe 6
+        }
+
+        test("a reset brings back 8 KB mode and the last bank at \$E000") {
+            val bench = Mmc5Bench()
+            bench.write(0x5100, 0)
+            bench.write(0x5117, 0x80)
+
+            bench.mapper.reset()
+
+            bench.read(0xE000) shouldBe 15
+        }
+    }
+
+    context("PRG-RAM") {
+        test("is locked at power-on") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x6000, 0x55)
+
+            bench.read(0x6000) shouldBe 0
+        }
+
+        test("needs both keys before it can be written") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5102, 0x02)
+            bench.write(0x6000, 0x11)
+            bench.read(0x6000) shouldBe 0
+
+            bench.write(0x5102, 0x00)
+            bench.write(0x5103, 0x01)
+            bench.write(0x6000, 0x22)
+            bench.read(0x6000) shouldBe 0
+
+            bench.write(0x5102, 0x02)
+            bench.write(0x6000, 0x33)
+            bench.read(0x6000) shouldBe 0x33
+        }
+
+        test("\$5113 selects one of eight banks at \$6000") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+
+            for (bank in 0..7) {
+                bench.write(0x5113, bank)
+                bench.write(0x6000, 0xA0 + bank)
+            }
+
+            for (bank in 0..7) {
+                bench.write(0x5113, bank)
+                bench.read(0x6000) shouldBe 0xA0 + bank
+            }
+        }
+
+        test("can be mapped in place of ROM, and is the same RAM seen at \$6000") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+
+            bench.write(0x5114, 0x02) // top bit clear: RAM bank 2 at $8000
+            bench.write(0x8123, 0x77)
+
+            bench.read(0x8123) shouldBe 0x77
+            bench.write(0x5113, 0x02)
+            bench.read(0x6123) shouldBe 0x77
+        }
+
+        test("a write through one window shows at once through another on the same bank") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+            bench.write(0x5113, 0x01)
+            bench.write(0x5116, 0x01)
+
+            bench.write(0x6010, 0xAB)
+
+            bench.read(0xC010) shouldBe 0xAB
+        }
+
+        test("comes in pairs of banks when mapped into a 16 KB window") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+            bench.write(0x5100, 2)
+
+            bench.write(0x5115, 0x05) // bit 0 is ignored: RAM banks 4 and 5
+            bench.write(0x8000, 0x44)
+            bench.write(0xA000, 0x55)
+
+            bench.write(0x5113, 4)
+            bench.read(0x6000) shouldBe 0x44
+            bench.write(0x5113, 5)
+            bench.read(0x6000) shouldBe 0x55
+        }
+
+        test("keeps its contents while ROM is mapped over it") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+            bench.write(0x5114, 0x03)
+            bench.write(0x8000, 0x5A)
+
+            bench.write(0x5114, 0x81)
+            bench.read(0x8000) shouldBe 1
+            bench.write(0x5114, 0x03)
+
+            bench.read(0x8000) shouldBe 0x5A
+        }
+
+        test("is as locked above \$8000 as it is below") {
+            val bench = Mmc5Bench()
+            bench.write(0x5114, 0x00)
+
+            bench.write(0x8000, 0x66)
+
+            bench.read(0x8000) shouldBe 0
+        }
+
+        test("ROM cannot be written, locked or not") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+            bench.write(0x5114, 0x84)
+
+            bench.write(0x8000, 0x99)
+
+            bench.read(0x8000) shouldBe 4
+        }
+
+        test("a reset locks it again") {
+            val bench = Mmc5Bench()
+            bench.unlockRam()
+
+            bench.mapper.reset()
+            bench.write(0x6000, 0x55)
+
+            bench.read(0x6000) shouldBe 0
+        }
+    }
+
+    context("multiplier") {
+        test("gives the 16-bit product of the two bytes written") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5205, 12)
+            bench.write(0x5206, 34)
+
+            bench.read(0x5205) shouldBe 0x98 // 12 x 34 = 408 = $0198
+            bench.read(0x5206) shouldBe 0x01
+        }
+
+        test("is unsigned across the whole range") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5205, 0xFF)
+            bench.write(0x5206, 0xFF)
+
+            bench.read(0x5205) shouldBe 0x01
+            bench.read(0x5206) shouldBe 0xFE
+        }
+
+        test("follows either operand as soon as it changes") {
+            val bench = Mmc5Bench()
+            bench.write(0x5205, 200)
+            bench.write(0x5206, 3)
+
+            bench.write(0x5205, 100)
+
+            bench.read(0x5205) shouldBe 0x2C // 100 x 3 = 300 = $012C
+            bench.read(0x5206) shouldBe 0x01
+        }
+    }
+
+    context("registers") {
+        test("a write-only register reads back as open bus, not as what was written") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5100, 0x02)
+
+            bench.read(0x5100) shouldBe 0x51
+        }
+    }
+})
