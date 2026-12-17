@@ -31,6 +31,11 @@ import knes.emulator.rom.ROMData
  *   anywhere in $8000-$DFFF; writable only when unlocked ($5102, $5103)
  * - CHR-ROM: switchable in 1KB, 2KB, 4KB or 8KB banks ($5101, $5120-$5127, $5130),
  *   with a second set of banks for the background when sprites are 8x16 ($5128-$512B)
+ * - Nametables: either half of the console's RAM, the extended RAM or a fill pattern
+ *   in each of the four slots ($5105, $5106, $5107)
+ * - 1KB of extended RAM at $5C00-$5FFF, used according to $5104 as a nametable, as
+ *   extended attributes — a 4KB CHR bank and a palette for every background tile —
+ *   or as plain RAM
  * - Scanline counter with IRQ ($5203, $5204), and the "in frame" flag
  * - 8x8 -> 16 bit multiplier ($5205, $5206)
  *
@@ -44,12 +49,16 @@ import knes.emulator.rom.ROMData
  */
 class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
-    // Configuration ($5100-$5103). Reset values as the hardware has them: 8KB PRG
-    // banks, and PRG-RAM locked.
+    // Configuration ($5100-$5107). Reset values as the hardware has them: 8KB PRG
+    // banks, PRG-RAM locked, extended RAM read-only.
     private var prgMode: Int = 3
     private var chrMode: Int = 0
     private var ramProtect1: Int = 1
     private var ramProtect2: Int = 2
+    private var exramMode: Int = 3
+    private var nametableMapping: Int = 0
+    private var fillTile: Int = 0
+    private var fillColor: Int = 0
 
     // PRG bank registers $5113-$5117. Only $5117 has a defined power-on value: the last
     // bank, which is where every game keeps its reset vector. The other ROM registers
@@ -84,6 +93,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
     // PRG-RAM. Boards carried none, 8KB, 16KB or 32KB; 64KB is a superset of them all,
     // because no game reads a bank back through a number other than the one it wrote.
     private val prgRam: ShortArray = ShortArray(PRG_RAM_SIZE)
+
+    // The MMC5's own 1KB of RAM, $5C00-$5FFF. A copy is kept in CPU memory for tools
+    // that read it directly, whether or not the game itself may read it at the time.
+    private val exram: IntArray = IntArray(0x400)
 
     // What each 8KB window of $6000-$FFFF currently shows. The contents are copied
     // into CPU memory when the mapping changes, as the other mappers do it, so
@@ -123,6 +136,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         dataPages.fill(UNMAPPED)
         updateCHRBanks()
 
+        updateNametables()
+        updateExramTable()
+        updateFillTable()
+
         // Trigger reset
         cpu!!.requestIrq(CPU.IRQ_RESET)
     }
@@ -161,6 +178,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
             writePRG(address, data)
             return
         }
+        if (address >= 0x5C00) {
+            writeExram(address and 0x3FF, data)
+            return
+        }
 
         when (address) {
             0x5100 -> {
@@ -173,6 +194,27 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
             }
             0x5102 -> ramProtect1 = data and 0x03
             0x5103 -> ramProtect2 = data and 0x03
+            0x5104 -> {
+                val wasNametable = exramMode < 2
+                // Extended attributes may be coming or going
+                ppu!!.triggerRendering()
+                exramMode = data and 0x03
+                if (wasNametable != (exramMode < 2)) {
+                    updateExramTable()
+                }
+            }
+            0x5105 -> if (nametableMapping != data) {
+                nametableMapping = data
+                updateNametables()
+            }
+            0x5106 -> if (fillTile != data) {
+                fillTile = data
+                updateFillTable()
+            }
+            0x5107 -> if (fillColor != (data and 0x03)) {
+                fillColor = data and 0x03
+                updateFillTable()
+            }
             0x5113, 0x5114, 0x5115, 0x5116, 0x5117 -> {
                 prgRegs[address - 0x5113] = data
                 updatePRGBanks()
@@ -214,6 +256,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         if (addr < 0x5000) {
             return super.load(addr)
         }
+        if (addr >= 0x5C00) {
+            // Extended RAM can be read back only while it is in use as RAM
+            return (if (exramMode >= 2) exram[addr and 0x3FF] else addr shr 8).toShort()
+        }
 
         return when (addr) {
             0x5204 -> {
@@ -246,6 +292,60 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
             if (windowIsRam[w] && windowBank[w] == bank) {
                 cpuMem.mem[0x6000 + (w shl 13) + offset] = data.toShort()
             }
+        }
+    }
+
+    /** A write to $5C00-$5FFF. What it does depends on what the extended RAM is being used for. */
+    private fun writeExram(offset: Int, data: Int) {
+        when (exramMode) {
+            // Nametable or attribute data, which the MMC5 only lets through while the
+            // PPU is drawing. At any other time a zero is stored instead.
+            0, 1 -> storeExram(offset, if (inFrame) data else 0)
+            // Plain RAM
+            2 -> storeExram(offset, data)
+            // 3: read-only
+        }
+    }
+
+    private fun storeExram(offset: Int, data: Int) {
+        if (exram[offset] == data) return
+
+        if (exramMode < 2) {
+            // It is on screen, as a nametable or as extended attributes, and the lines
+            // drawn so far keep the old byte
+            ppu!!.triggerRendering()
+            ppu!!.pokeNametable(EXRAM_TABLE, offset, data)
+        }
+        exram[offset] = data
+        cpuMem.mem[0x5C00 + offset] = data.toShort()
+    }
+
+    private fun updateNametables() {
+        // Two bits a slot. The four values are numbered the way the PPU's tables are:
+        // the console's two, then the extended RAM, then the fill pattern.
+        val mapping = nametableMapping
+        ppu!!.setNametableLayout(mapping and 3, (mapping shr 2) and 3, (mapping shr 4) and 3, (mapping shr 6) and 3)
+    }
+
+    /** The extended RAM as a nametable — which reads as blank while it is in use as plain RAM. */
+    private fun updateExramTable() {
+        ppu!!.triggerRendering()
+        val isNametable = exramMode < 2
+        for (i in 0 until 0x400) {
+            ppu!!.pokeNametable(EXRAM_TABLE, i, if (isNametable) exram[i] else 0)
+        }
+    }
+
+    /** The fill-mode nametable: one tile everywhere, in one palette. */
+    private fun updateFillTable() {
+        ppu!!.triggerRendering()
+        for (i in 0 until 0x3C0) {
+            ppu!!.pokeNametable(FILL_TABLE, i, fillTile)
+        }
+        // An attribute byte holds four palette numbers; all four are the fill colour
+        val attribute = fillColor * 0x55
+        for (i in 0x3C0 until 0x400) {
+            ppu!!.pokeNametable(FILL_TABLE, i, attribute)
         }
     }
 
@@ -355,12 +455,35 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
     // --- The PPU's side of the cartridge ---
 
     override fun backgroundTile(column: Int, row: Int, pattern: Int): Tile? {
-        // With 8x16 sprites the background has banks of its own. The MMC5 only makes
-        // the switch while it believes the PPU is rendering.
-        return if (sprites8x16 && substitutions) backgroundTiles[pattern] else null
+        // The MMC5 only answers for the PPU while it believes the PPU is rendering
+        if (!substitutions) return null
+
+        if (exramMode == 1) {
+            // Extended attributes: the byte of extended RAM for this cell names a 4KB
+            // bank for this tile alone, with $5130 as the top two bits. The bank
+            // registers, the CHR mode and the pattern table select are all ignored.
+            val bank = (exram[(row shl 5) + column] and 0x3F) or (chrHigh shl 6)
+            val index = pattern and 0xFF
+            return if (chrPageCount == 0) {
+                // CHR-RAM: 8KB, so the bank can only pick a half
+                ppu!!.ptTile!![((bank and 1) shl 8) or index]
+            } else {
+                rom!!.getVromBankTiles(bank % rom!!.getVromBankCount())[index]
+            }
+        }
+
+        // With 8x16 sprites the background has banks of its own
+        return if (sprites8x16) backgroundTiles[pattern] else null
     }
 
-    override fun backgroundAttribute(column: Int, row: Int): Int = -1
+    override fun backgroundAttribute(column: Int, row: Int): Int {
+        // Extended attributes: the top two bits of the same byte are the palette, for
+        // this tile alone rather than for a 16x16 block
+        if (substitutions && exramMode == 1) {
+            return (exram[(row shl 5) + column] shr 6) shl 2
+        }
+        return -1
+    }
 
     override fun scanlineStarted(line: Int) {
         if (!inFrame) {
@@ -397,7 +520,20 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         cpu!!.irqLine = irqPending && irqEnabled
     }
 
-    override fun nametableWrite(table: Int, offset: Int, value: Int): Boolean = true
+    override fun nametableWrite(table: Int, offset: Int, value: Int): Boolean {
+        return when (table) {
+            EXRAM_TABLE -> {
+                // Reachable through $2007 only while it is serving as a nametable
+                if (exramMode >= 2) return false
+                exram[offset] = value
+                cpuMem.mem[0x5C00 + offset] = value.toShort()
+                true
+            }
+            // The fill pattern is generated, not stored
+            FILL_TABLE -> false
+            else -> true
+        }
+    }
 
     override fun patternWrite(address: Int, value: Int): Boolean {
         // CHR-ROM cannot be written; only a cartridge with CHR-RAM takes the byte
@@ -413,6 +549,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         prgRegs[4] = 0xFF
         chrHigh = 0
         irqEnabled = false
+        if (rom != null && exramMode != 3) {
+            exramMode = 3
+            updateExramTable()
+        }
         updatePRGBanks()
         updateIrqLine()
     }
@@ -425,5 +565,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         private const val PRG_RAM_SIZE: Int = PRG_RAM_BANKS * 0x2000
 
         private const val UNMAPPED: Int = -1
+
+        // The PPU's nametables as $5105 numbers them: 0 and 1 are the console's RAM
+        private const val EXRAM_TABLE: Int = 2
+        private const val FILL_TABLE: Int = 3
     }
 }

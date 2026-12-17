@@ -14,15 +14,16 @@ import java.util.IdentityHashMap
  * Every 8 KB of PRG-ROM is filled with its own bank number and every 1 KB of CHR-ROM
  * with its own page number, so a single read says what is mapped where.
  */
-private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
+private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4, prepare: TestCartridge.() -> Unit = {}) {
     val console = TestConsole()
     val nes = console.nes
     val mapper = MapperMMC5(nes)
     private val pageOfTile = IdentityHashMap<Tile, Int>()
 
     init {
+        val cartridge = TestCartridge(mapper = 5, prgBanks, chrBanks).numberPrgBanks().numberChrPages().apply(prepare)
         val rom = ROM({}, {})
-        rom.load(TestCartridge(mapper = 5, prgBanks, chrBanks).numberPrgBanks().numberChrPages().file().absolutePath)
+        rom.load(cartridge.file().absolutePath)
         for (bank in 0 until rom.getVromBankCount()) {
             rom.getVromBankTiles(bank).forEachIndexed { index, tile -> pageOfTile[tile] = bank * 4 + index / 64 }
         }
@@ -52,6 +53,10 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
         return (memory.load(slot * 0x400).toInt() and 0xFF) or ((memory.load(slot * 0x400 + 1).toInt() and 0xFF) shl 8)
     }
 
+    /** The page the background cell at [column], [row] is drawn from when the nametable holds [pattern] there. */
+    fun backgroundPageAt(column: Int, row: Int, pattern: Int): Int =
+        pageOfTile.getValue(mapper.backgroundTile(column, row, pattern) ?: nes.ppu.ptTile!![pattern])
+
     fun spritePages(): List<Int> = (0..7).map { spritePage(it) }
 
     fun backgroundPages(): List<Int> = (0..7).map { backgroundPage(it) }
@@ -70,6 +75,61 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4) {
 
     /** Whether the cartridge is holding the CPU's /IRQ line low. */
     val irq: Boolean get() = nes.cpu.irqLine
+
+    /** Writes a byte of PPU memory the way a game does, through `$2006` and `$2007`. */
+    fun poke(address: Int, value: Int) {
+        point(address)
+        write(0x2007, value)
+        point(0)
+    }
+
+    /** Reads a byte of PPU memory back through `$2007`. */
+    fun peek(address: Int): Int {
+        point(address)
+        read(0x2007) // nametable reads come back one read late
+        val value = read(0x2007)
+        point(0)
+        return value
+    }
+
+    /** The VRAM address doubles as the scroll position, so every access puts it back. */
+    private fun point(address: Int) {
+        write(0x2006, address shr 8)
+        write(0x2006, address and 0xFF)
+    }
+
+    /** A backdrop of `$0F`, and colours `$p1` to `$p3` in background palette p. */
+    fun palettes() {
+        poke(0x3F00, 0x0F)
+        for (palette in 0..3) {
+            for (colour in 1..3) poke(0x3F00 + palette * 4 + colour, palette * 0x10 + colour)
+        }
+    }
+
+    /** Runs the PPU for whole frames, and the few dots after the last in which it is handed over. */
+    fun runFrames(count: Int) {
+        nes.ppu.setCycles(count * 262 * 341 + 16)
+        nes.ppu.emulateCycles()
+    }
+
+    fun runScanlines(count: Int) {
+        nes.ppu.setCycles(count * 341)
+        nes.ppu.emulateCycles()
+    }
+
+    /** The colour in the middle of the background cell at [column], [row] of the last frame. */
+    fun cell(column: Int, row: Int): Int = console.pixel(column * 8 + 3, row * 8 + 3)
+
+    fun colour(index: Int): Int = console.colour(index)
+}
+
+/** Makes one tile of CHR-ROM a solid block of [colour], 1 to 3. [bank] counts in 4 KB. */
+private fun TestCartridge.solidTile(bank: Int, tile: Int, colour: Int) {
+    val start = bank * 0x1000 + tile * 16
+    for (line in 0..7) {
+        chr[start + line] = (if (colour and 1 != 0) 0xFF else 0x00).toByte()
+        chr[start + 8 + line] = (if (colour and 2 != 0) 0xFF else 0x00).toByte()
+    }
 }
 
 class MapperMMC5Test : FunSpec({
@@ -763,6 +823,433 @@ class MapperMMC5Test : FunSpec({
             ppu.setCycles(1)
             ppu.emulateCycles()
             bench.irq shouldBe true
+        }
+    }
+
+    context("nametables") {
+        // $5105 has two bits for each of $2000, $2400, $2800 and $2C00, lowest first:
+        // 0 and 1 are the console's two tables, 2 the extended RAM, 3 the fill pattern.
+
+        test("each slot shows the table its two bits name") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b01_00_01_00) // the two tables side by side
+
+            bench.poke(0x2000, 0x11)
+            bench.poke(0x2400, 0x22)
+
+            bench.peek(0x2800) shouldBe 0x11
+            bench.peek(0x2C00) shouldBe 0x22
+        }
+
+        test("the same two tables can be stacked instead") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b01_01_00_00)
+
+            bench.poke(0x2000, 0x11)
+            bench.poke(0x2800, 0x22)
+
+            bench.peek(0x2400) shouldBe 0x11
+            bench.peek(0x2C00) shouldBe 0x22
+        }
+
+        test("a table keeps its contents while no slot shows it") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b01_01_01_01)
+            bench.poke(0x2005, 0x33)
+
+            bench.write(0x5105, 0b00_00_00_00)
+            bench.peek(0x2005) shouldBe 0x00
+
+            bench.write(0x5105, 0b00_00_00_01)
+            bench.peek(0x2005) shouldBe 0x33
+        }
+
+        test("the extended RAM can be a third table, written through the PPU") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 0)
+            bench.write(0x5105, 0b10_01_00_00)
+
+            bench.poke(0x2C05, 0x5A)
+
+            bench.peek(0x2C05) shouldBe 0x5A
+            bench.write(0x5104, 2) // as plain RAM, the CPU can read it back
+            bench.read(0x5C05) shouldBe 0x5A
+        }
+
+        test("what the CPU writes to the extended RAM shows in the table") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 0)
+            bench.write(0x5105, 0b10_10_10_10)
+            bench.scanlines(0..0) // such a write only takes while the PPU is drawing
+
+            bench.write(0x5C05, 0x5A)
+            bench.write(0x5FC0, 0b11_10_01_00)
+
+            bench.peek(0x2005) shouldBe 0x5A
+            // The last 64 bytes are the table's attributes: palette 2 for the lower
+            // left quarter of the first 32x32 pixels.
+            bench.nes.ppu.nameTable[2]!!.getAttrib(0, 2).toInt() shouldBe 2 * 4
+        }
+
+        test("the extended RAM in use as plain RAM reads as a blank table, and is out of the PPU's reach") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+            bench.write(0x5C05, 0x5A)
+            bench.write(0x5105, 0b10_10_10_10)
+
+            bench.peek(0x2005) shouldBe 0x00
+
+            bench.poke(0x2005, 0x77)
+
+            bench.peek(0x2005) shouldBe 0x00
+            bench.read(0x5C05) shouldBe 0x5A
+        }
+
+        test("the table shows what the RAM holds as soon as it is a nametable again") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+            bench.write(0x5C05, 0x5A)
+            bench.write(0x5105, 0b10_10_10_10)
+
+            bench.write(0x5104, 1)
+
+            bench.peek(0x2005) shouldBe 0x5A
+        }
+
+        test("fill mode shows one tile in every cell") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b11_11_11_11)
+
+            bench.write(0x5106, 0x42)
+
+            bench.peek(0x2000) shouldBe 0x42
+            bench.peek(0x23BF) shouldBe 0x42
+            bench.peek(0x2C00 + 517) shouldBe 0x42
+        }
+
+        test("fill mode gives every cell the same palette") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b11_11_11_11)
+
+            bench.write(0x5107, 0x02)
+
+            // An attribute byte holds four palette numbers, one for each quarter.
+            bench.peek(0x23C0) shouldBe 0b10_10_10_10
+            bench.peek(0x23FF) shouldBe 0b10_10_10_10
+            bench.nes.ppu.nameTable[3]!!.getAttrib(17, 9).toInt() shouldBe 2 * 4
+        }
+
+        test("the fill pattern cannot be written through the PPU") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b11_11_11_11)
+            bench.write(0x5106, 0x42)
+
+            bench.poke(0x2000, 0x99)
+
+            bench.peek(0x2000) shouldBe 0x42
+        }
+
+        test("fill mode can take one slot and leave the others as they were") {
+            val bench = Mmc5Bench()
+            bench.write(0x5105, 0b11_01_00_00)
+            bench.write(0x5106, 0x42)
+
+            bench.poke(0x2800, 0x11)
+
+            bench.peek(0x2800) shouldBe 0x11
+            bench.peek(0x2C00) shouldBe 0x42
+        }
+
+        test("the PPU draws the fill tile across the whole screen, in the fill colour's palette") {
+            val bench = Mmc5Bench { solidTile(bank = 0, tile = 0x42, colour = 1) }
+            bench.palettes()
+            bench.write(0x5105, 0b11_11_11_11)
+            bench.write(0x5106, 0x42)
+            bench.write(0x5107, 0x03)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            // Corner to corner, short of the column the emulator blanks at either edge.
+            bench.cell(1, 0) shouldBe bench.colour(0x31)
+            bench.cell(17, 13) shouldBe bench.colour(0x31)
+            bench.cell(30, 29) shouldBe bench.colour(0x31)
+        }
+
+        test("the PPU draws from the extended RAM when it is the table on screen") {
+            val bench = Mmc5Bench { solidTile(bank = 0, tile = 0x42, colour = 2) }
+            bench.palettes()
+            bench.write(0x5104, 0)
+            bench.write(0x5105, 0b10_10_10_10)
+            bench.poke(0x2000 + 6 * 32 + 5, 0x42)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(5, 6) shouldBe bench.colour(0x02)
+            bench.cell(6, 6) shouldBe bench.colour(0x0F)
+        }
+    }
+
+    context("extended RAM") {
+        // 1 KB at $5C00-$5FFF, and $5104 says what it is for: 0 a nametable, 1 extended
+        // attributes, 2 plain RAM, 3 plain RAM that cannot be written.
+
+        test("powers on read-only") {
+            val bench = Mmc5Bench()
+
+            bench.write(0x5C00, 0x12)
+
+            bench.read(0x5C00) shouldBe 0x00
+        }
+
+        test("mode 2 makes it plain RAM") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+
+            bench.write(0x5C00, 0x12)
+            bench.write(0x5FFF, 0x34)
+
+            bench.read(0x5C00) shouldBe 0x12
+            bench.read(0x5FFF) shouldBe 0x34
+        }
+
+        test("mode 3 keeps what it holds and refuses writes") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+            bench.write(0x5C00, 0x12)
+
+            bench.write(0x5104, 3)
+            bench.write(0x5C00, 0x99)
+
+            bench.read(0x5C00) shouldBe 0x12
+        }
+
+        test("cannot be read back in modes 0 and 1") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+            bench.write(0x5D00, 0x12)
+
+            bench.write(0x5104, 0)
+            bench.read(0x5D00) shouldBe 0x5D // open bus
+            bench.write(0x5104, 1)
+            bench.read(0x5D00) shouldBe 0x5D
+
+            bench.write(0x5104, 2)
+            bench.read(0x5D00) shouldBe 0x12
+        }
+
+        test("in modes 0 and 1 it takes a write while the PPU is drawing") {
+            for (mode in 0..1) {
+                val bench = Mmc5Bench()
+                bench.write(0x5104, mode)
+                bench.scanlines(0..0)
+
+                bench.write(0x5C00, 0x12)
+
+                bench.write(0x5104, 2)
+                bench.read(0x5C00) shouldBe 0x12
+            }
+        }
+
+        test("in modes 0 and 1 a write outside the picture leaves a zero") {
+            for (mode in 0..1) {
+                val bench = Mmc5Bench()
+                bench.write(0x5104, 2)
+                bench.write(0x5C00, 0x12)
+
+                bench.write(0x5104, mode)
+                bench.write(0x5C00, 0x34)
+
+                bench.write(0x5104, 2)
+                bench.read(0x5C00) shouldBe 0x00
+            }
+        }
+
+        test("a reset makes it read-only again without clearing it") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+            bench.write(0x5C00, 0x12)
+
+            bench.mapper.reset()
+            bench.write(0x5C00, 0x99)
+
+            bench.read(0x5C00) shouldBe 0x12
+        }
+
+        test("can be found in CPU memory by tools that read it directly") {
+            val bench = Mmc5Bench()
+            bench.write(0x5104, 2)
+
+            bench.write(0x5C05, 0x5A)
+
+            bench.nes.cpuMemory.load(0x5C05).toInt() shouldBe 0x5A
+        }
+    }
+
+    context("extended attributes") {
+        // Extended RAM mode 1. The byte for a cell is AACCCCCC: a palette and a 4 KB
+        // bank for that cell alone, in place of the attribute table's palette for a
+        // 16x16 block and the bank registers. The RAM is filled in mode 2 here, where
+        // it takes writes at any time.
+        fun Mmc5Bench.extendedAttribute(column: Int, row: Int, value: Int) {
+            write(0x5104, 2)
+            write(0x5C00 + row * 32 + column, value)
+            write(0x5104, 1)
+        }
+
+        test("give each cell a 4 KB bank of its own") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x08)
+            bench.extendedAttribute(column = 5, row = 6, value = 3)
+            bench.extendedAttribute(column = 6, row = 6, value = 7)
+
+            // 4 KB bank 3 is pages 12 to 15, and the tile number picks one of the four.
+            bench.backgroundPageAt(5, 6, pattern = 0x00) shouldBe 12
+            bench.backgroundPageAt(5, 6, pattern = 0x40) shouldBe 13
+            bench.backgroundPageAt(5, 6, pattern = 0xFF) shouldBe 15
+            bench.backgroundPageAt(6, 6, pattern = 0x00) shouldBe 28
+            bench.backgroundPageAt(7, 6, pattern = 0x00) shouldBe 0
+        }
+
+        test("ignore the bank registers, the CHR mode and the PPU's choice of pattern table") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x08)
+            bench.write(0x5101, 3)
+            for (i in 0..11) bench.write(0x5120 + i, 20 + i)
+            bench.extendedAttribute(column = 5, row = 6, value = 3)
+
+            bench.backgroundPageAt(5, 6, pattern = 0x100 + 0x40) shouldBe 13
+        }
+
+        test("give each cell a palette of its own") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x08)
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000000)
+            bench.extendedAttribute(column = 6, row = 6, value = 0b11_000000)
+
+            // The PPU keeps a palette number as an offset into its colours: times four.
+            bench.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
+            bench.mapper.backgroundAttribute(6, 6) shouldBe 3 * 4
+            bench.mapper.backgroundAttribute(7, 6) shouldBe 0
+        }
+
+        test("take the top two bits of the bank from \$5130 as it stands when the tile is drawn") {
+            val bench = Mmc5Bench(chrBanks = 128) // 1 MB: 256 banks of 4 KB
+            bench.write(0x2001, 0x08)
+            bench.extendedAttribute(column = 5, row = 6, value = 3)
+
+            bench.write(0x5130, 1)
+            bench.backgroundPageAt(5, 6, pattern = 0) shouldBe (64 + 3) * 4
+
+            bench.write(0x5130, 3)
+            bench.backgroundPageAt(5, 6, pattern = 0) shouldBe (192 + 3) * 4
+        }
+
+        test("wrap a bank number past the end of the ROM") {
+            val bench = Mmc5Bench() // 32 KB: eight banks of 4 KB
+            bench.write(0x2001, 0x08)
+            bench.extendedAttribute(column = 5, row = 6, value = 9)
+
+            bench.backgroundPageAt(5, 6, pattern = 0) shouldBe 1 * 4
+        }
+
+        test("apply in mode 1 only") {
+            val bench = Mmc5Bench()
+            bench.write(0x2001, 0x08)
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000011)
+
+            bench.write(0x5104, 0)
+
+            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
+            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+        }
+
+        test("stop while the MMC5 believes rendering is off") {
+            val bench = Mmc5Bench()
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000011)
+
+            // $2001 has not been written yet
+            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
+            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+
+            bench.write(0x2001, 0x08)
+            bench.backgroundPageAt(5, 6, pattern = 0) shouldBe 12
+            bench.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
+
+            bench.write(0x2001, 0x00)
+            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
+            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+        }
+
+        // Tile $24 is a different solid colour in each of three banks.
+        fun paintedBench() = Mmc5Bench {
+            solidTile(bank = 0, tile = 0x24, colour = 1)
+            solidTile(bank = 5, tile = 0x24, colour = 2)
+            solidTile(bank = 6, tile = 0x24, colour = 3)
+        }.apply { palettes() }
+
+        test("are what the PPU draws: one bank and one palette a cell") {
+            val bench = paintedBench()
+            for (column in listOf(5, 7, 9)) bench.poke(0x2000 + 6 * 32 + column, 0x24)
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000101) // palette 2, bank 5
+            bench.extendedAttribute(column = 7, row = 6, value = 0b01_000110) // palette 1, bank 6
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(5, 6) shouldBe bench.colour(0x22)
+            bench.cell(7, 6) shouldBe bench.colour(0x13)
+            bench.cell(9, 6) shouldBe bench.colour(0x01) // its byte is zero: bank 0, palette 0
+            bench.cell(11, 6) shouldBe bench.colour(0x0F) // an empty cell
+        }
+
+        test("are not drawn by a PPU switched on behind the MMC5's back") {
+            // A mirror of $2001 reaches the PPU and not the MMC5, which goes on
+            // believing that nothing is being drawn.
+            val bench = paintedBench()
+            bench.poke(0x2000 + 6 * 32 + 5, 0x24)
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000101)
+            bench.write(0x2009, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(5, 6) shouldBe bench.colour(0x01)
+        }
+
+        test("take the place of the fill colour, though not of the fill tile") {
+            val bench = paintedBench()
+            bench.write(0x5105, 0b11_11_11_11)
+            bench.write(0x5106, 0x24)
+            bench.write(0x5107, 0x03)
+            bench.extendedAttribute(column = 5, row = 6, value = 0b10_000101)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(5, 6) shouldBe bench.colour(0x22)
+            bench.cell(6, 6) shouldBe bench.colour(0x01) // palette 0 from its zero byte, not palette 3
+        }
+
+        test("can be rewritten while the picture is being drawn") {
+            val bench = paintedBench()
+            bench.write(0x5105, 0b11_11_11_11) // tile $24 in every cell
+            bench.write(0x5106, 0x24)
+            bench.write(0x5104, 1)
+            bench.write(0x2001, 0x0A)
+            bench.runFrames(1)
+
+            // Scanline 100: row 6 is on screen already, row 20 is still to come.
+            bench.runScanlines(21 + 100)
+            bench.write(0x5C00 + 6 * 32 + 5, 0b10_000101)
+            bench.write(0x5C00 + 20 * 32 + 5, 0b10_000101)
+
+            bench.runFrames(1)
+            bench.cell(5, 6) shouldBe bench.colour(0x01)
+            bench.cell(5, 20) shouldBe bench.colour(0x22)
+
+            bench.runFrames(1)
+            bench.cell(5, 6) shouldBe bench.colour(0x22)
         }
     }
 
