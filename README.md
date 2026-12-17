@@ -24,10 +24,19 @@ This project is distributed under the GNU General Public License v3.0 (GPL-3.0),
 |--------|------|-------|
 | 0 | NROM | Super Mario Bros, Donkey Kong, Pac-Man, ~250 games |
 | 1 | MMC1/SxROM | Final Fantasy, The Legend of Zelda, Metroid, Mega Man 2, ~680 games |
+| 5 | MMC5/ExROM | Castlevania III (US), Just Breed, Metal Slader Glory, Uncharted Waters and Koei's other strategy games |
 
 A ROM with any other mapper still loads, on an NROM substitute — but it says so, through
 `NES.isMapperSupported` and in the message `load_rom` returns. It used to substitute
 silently and then produce nonsense.
+
+The MMC5 has everything but its sound: program and character banking in every mode, the
+separate background banks for 8x16 sprites, PRG-RAM, the nametable mapping with fill mode,
+the extended RAM with per-tile extended attributes, the vertical split, the scanline IRQ
+and the multiplier. Its two extra pulse channels and PCM channel are not emulated, so the
+Famicom games that use them (Just Breed and Metal Slader Glory among them) play without
+those voices, and PRG-RAM is not written to disk — a battery save lasts as long as the
+session, or a savestate.
 
 ## Controls
 
@@ -45,7 +54,7 @@ Gamepad (Switch Joy-Con, Xbox-style controllers) also supported.
 
 The project is organized into the following modules:
 
-- **knes-emulator**: Core emulator — CPU (6502), PPU, PAPU, memory, and mappers (NROM, MMC1).
+- **knes-emulator**: Core emulator — CPU (6502), PPU, PAPU, memory, and mappers (NROM, MMC1, MMC5).
 - **knes-controllers**: Input handling — keyboard, gamepad (Switch Joy-Con, Xbox-style).
 - **knes-compose-ui**: Jetpack Compose Desktop UI (primary, recommended).
 - **knes-skiko-ui**: Skiko-based hardware-accelerated rendering UI.
@@ -206,7 +215,7 @@ The core emulator is contained in the `knes-emulator` module and provides the fo
 - **PPU**: Picture Processing Unit — background tiles, sprites, scrolling, palette
 - **PAPU**: Audio — square, triangle, noise, and DMC channels
 - **Memory**: 64KB CPU address space with mirroring
-- **Mappers**: NROM (Mapper 0) and MMC1 (Mapper 1) with PRG/CHR bank switching
+- **Mappers**: NROM (Mapper 0) and MMC1 (Mapper 1) with PRG/CHR bank switching, and MMC5 (Mapper 5), which also takes part in the PPU's fetches and raises a scanline IRQ
 - **Timing**: one `ConsoleClock` advances PPU and APU by what the CPU just ran; NTSC and PAL differ only in a `ConsoleTiming` value
 
 ### Deterministic execution and debugging
@@ -227,7 +236,7 @@ called in a loop, which is what stepped execution already was.
 - CPU instruction tests (all opcodes, all addressing modes)
 - PPU register and rendering logic tests
 - PAPU audio channel tests
-- MMC1 mapper unit tests
+- MMC1 and MMC5 mapper unit tests — the MMC5's register by register, and again from small 6502 programs
 - **nestest.nes** — kNES passes both the official and the unofficial opcode suites
 - Free-running execution: the emulation thread's start/stop/restart contract
 - Savestate round-trip and replay determinism (golden tests)
@@ -238,6 +247,8 @@ called in a loop, which is what stepped execution already was.
 Some tests need a commercial ROM (MMC1 bank switching, PPU rendering, the campaign
 benchmark). Those ROMs cannot be redistributed, so the suites **skip themselves** when
 `roms/` is absent — CI stays green and a developer with the files gets the coverage.
+Any MMC5 ROM dropped into `roms/` (Castlevania III, say) is picked up by its header and
+gets a boot-and-draw smoke test of its own.
 
 ```bash
 ./gradlew test

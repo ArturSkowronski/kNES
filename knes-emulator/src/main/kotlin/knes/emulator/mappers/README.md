@@ -31,19 +31,32 @@ Game developers created different mapper designs to meet various requirements:
 2. **Mapper 1 (MMC1)**: A common mapper that supports PRG-ROM and CHR-ROM banking, used in games like The Legend of Zelda.
 3. **Mapper 2 (UNROM)**: A simple mapper that only switches PRG-ROM banks, used in games like Mega Man.
 4. **Mapper 4 (MMC3)**: A sophisticated mapper with IRQ capabilities, used in games like Super Mario Bros. 3.
-5. **Mapper 7 (AxROM)**: A simple mapper with a single switchable PRG-ROM bank and single-screen mirroring.
+5. **Mapper 5 (MMC5)**: Nintendo's most capable mapper, with banking for up to 1MB of PRG-ROM and of CHR-ROM, extra RAM, a scanline IRQ, a multiplier, extra sound channels, and a hand in the PPU's own fetches: a palette and a bank for every background tile. Used in Castlevania III.
+6. **Mapper 7 (AxROM)**: A simple mapper with a single switchable PRG-ROM bank and single-screen mirroring.
 
 Each mapper implementation in the kNES codebase extends the `MapperDefault` class and overrides specific methods to implement its unique memory mapping scheme.
+
+## Mappers kNES Implements
+
+| Mapper | Class | Notes |
+|--------|-------|-------|
+| 0 (NROM) | `MapperDefault` | Also the base class: RAM, the console's registers, the joypads. |
+| 1 (MMC1) | `MapperMMC1` | The serial shift register, PRG/CHR banking, mirroring control. |
+| 5 (MMC5) | `MapperMMC5` | Everything but the expansion audio and battery saves; see the class comment for the list. |
+
+A mapper normally only moves banks about. The MMC5 also changes what the PPU fetches and counts its scanlines, so it implements `PpuBusExtension` (in the `ppu` package) as well: the PPU asks it for each background tile and attribute, and tells it when a scanline starts.
 
 ## How Mappers are Selected in kNES
 
 In the kNES emulator, the appropriate mapper is selected based on information in the ROM header:
 
 1. When a ROM is loaded, the emulator reads the mapper type from the ROM header (bytes 6 and 7).
-2. The `ROM.createMapper()` method creates an instance of the appropriate mapper class based on this type.
+2. `MapperProducer.produce()` creates an instance of the appropriate mapper class based on this type. Its `SUPPORTED` set is the one list of mappers with a real implementation; `ROM.mapperSupported` and `NES.isMapperSupported` both answer from it.
 3. The mapper is then initialized with the ROM data and connected to the emulated NES system.
 
-If a ROM uses a mapper that isn't supported by the emulator, the game won't run correctly or at all.
+If a ROM uses a mapper that isn't supported by the emulator, it is loaded on an NROM substitute, which will not run it correctly. The loader reports an error when that happens, and `NES.isMapperSupported` is false afterwards.
+
+To add a mapper: write the class, add its number to `MapperProducer` (the `when` and `SUPPORTED`), give it a name in `ROM.mapperName`, and test it the way `MapperMMC1Test` and `MapperMMC5Test` do.
 
 ## Why Emulators Need Multiple Mapper Implementations
 
@@ -63,6 +76,6 @@ Without the correct mapper implementation, a game might:
 
 The need for multiple mappers in NES emulation stems from the hardware diversity of original NES cartridges. Game developers created various mapper designs to overcome the memory limitations of the NES and implement special features. To accurately emulate these games, an emulator must implement all these different mapper types.
 
-The kNES emulator demonstrates this by implementing over 30 different mapper types, each with its own memory mapping scheme and special features. This allows the emulator to support a wide range of NES games, from simple games using the basic NROM mapper to complex games using sophisticated mappers like MMC3 or MMC5.
+The kNES emulator implements three of them so far — NROM, MMC1 and MMC5 — which between them span the range, from the simplest cartridge there is to the most elaborate chip Nintendo made. The mappers in between, MMC3 above all, are still to be written.
 
 Understanding the role of mappers is crucial for NES emulation, as they represent a significant part of what made each NES game unique from a hardware perspective.
