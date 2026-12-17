@@ -17,7 +17,6 @@ import knes.emulator.Memory
 import knes.emulator.NES
 import knes.emulator.cpu.CPU
 import knes.emulator.cpu.CPUIIrqRequester
-import knes.emulator.mappers.MemoryMapper
 import knes.emulator.papu.channels.ChannelDM
 import knes.emulator.papu.channels.ChannelNoise
 import knes.emulator.papu.channels.ChannelSquare
@@ -40,7 +39,6 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
      */
     override var currentAddress: Int = 0
         private set
-    private val memoryMapper: MemoryMapper?
     var cpuMem: Memory?
     var mixer: Mixer? = null
 
@@ -167,13 +165,19 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
         get() = this
 
     /**
-     * Loads a 7-bit sample from the specified memory address
-     * @param address CPU memory address (0x0000-0xFFFF)
-     * @return Unsigned 7-bit sample value (0-127)
+     * Reads one byte of a DMC sample from the cartridge.
+     *
+     * Goes through whichever mapper is installed now. The mapper used to be captured
+     * once, when the APU was constructed — before any ROM was loaded, so it was null
+     * and the first sample a game played threw.
+     *
+     * @param address CPU memory address (0x8000-0xFFFF)
+     * @return the byte at that address, as the CPU would read it
      */
     override fun loadSample(address: Int): Int {
         this.currentAddress = address
-        return memoryMapper!!.load(address).toInt()
+        val mapper = checkNotNull(nes.memoryMapper) { "the DMC tried to read a sample with no cartridge loaded" }
+        return mapper.load(address).toInt()
     }
 
     /**
@@ -191,7 +195,6 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
      */
     init {
         cpuMem = nes.cpuMemory
-        memoryMapper = nes.memoryMapper
 
         setSampleRate(nes, sampleRate, false)
         sampleBuffer = ByteArray(bufferSize * (if (stereo) 4 else 2))
