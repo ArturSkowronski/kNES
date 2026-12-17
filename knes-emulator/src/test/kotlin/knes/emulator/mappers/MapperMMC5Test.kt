@@ -2,6 +2,7 @@ package knes.emulator.mappers
 
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import knes.emulator.ByteBuffer
 import knes.emulator.ROM
 import knes.emulator.TestCartridge
 import knes.emulator.TestConsole
@@ -1283,6 +1284,149 @@ class MapperMMC5Test : FunSpec({
 
             bench.read(0x5205) shouldBe 0x2C // 100 x 3 = 300 = $012C
             bench.read(0x5206) shouldBe 0x01
+        }
+    }
+
+    context("savestates") {
+        // The mapper's own part of a savestate, carried from one console to another
+        // that has the same cartridge in it and nothing else in common.
+        fun Mmc5Bench.restoredElsewhere(): Mmc5Bench {
+            val state = ByteBuffer(1024, ByteBuffer.BO_LITTLE_ENDIAN)
+            mapper.stateSave(state)
+            state.goTo(0)
+            return Mmc5Bench().also { it.mapper.stateLoad(state) }
+        }
+
+        test("carry the PRG mode and banks") {
+            val saved = Mmc5Bench()
+            saved.write(0x5100, 2)
+            saved.write(0x5115, 0x85)
+            saved.write(0x5116, 0x87)
+            saved.write(0x5117, 0x89)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.read(0x8000) shouldBe 4
+            restored.read(0xA000) shouldBe 5
+            restored.read(0xC000) shouldBe 7
+            restored.read(0xE000) shouldBe 9
+            // The registers came across, not only what they showed:
+            restored.write(0x5100, 3)
+            restored.read(0xA000) shouldBe 5
+            restored.read(0xC000) shouldBe 7
+        }
+
+        test("carry PRG-RAM, the banks out of view included, and whether it is unlocked") {
+            val saved = Mmc5Bench()
+            saved.unlockRam()
+            saved.write(0x5113, 3)
+            saved.write(0x6000, 0x33)
+            saved.write(0x5113, 0)
+            saved.write(0x6000, 0x11)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.read(0x6000) shouldBe 0x11
+            restored.write(0x5113, 3)
+            restored.read(0x6000) shouldBe 0x33
+            restored.write(0x6000, 0x44) // still unlocked
+            restored.read(0x6000) shouldBe 0x44
+        }
+
+        test("carry the CHR mode, both sets of banks and what was overheard from the PPU") {
+            val saved = Mmc5Bench()
+            saved.write(0x2000, 0x20) // 8x16 sprites
+            saved.write(0x2001, 0x18)
+            saved.write(0x5101, 3)
+            for (i in 0..7) saved.write(0x5120 + i, 8 + i)
+            for (i in 0..3) saved.write(0x5128 + i, 20 + i)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.spritePages() shouldBe listOf(8, 9, 10, 11, 12, 13, 14, 15)
+            restored.backgroundPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+            restored.dataPages() shouldBe listOf(20, 21, 22, 23, 20, 21, 22, 23)
+            // The ten-bit registers came across: a bigger bank size picks other bits of them
+            restored.write(0x5101, 1)
+            restored.spritePages() shouldBe saved.also { it.write(0x5101, 1) }.spritePages()
+        }
+
+        test("carry the extended RAM and what it is used for") {
+            val saved = Mmc5Bench()
+            saved.write(0x2001, 0x08)
+            saved.write(0x5104, 2)
+            saved.write(0x5C00 + 6 * 32 + 5, 0b10_000011)
+            saved.write(0x5104, 1)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.backgroundPageAt(5, 6, pattern = 0) shouldBe 12
+            restored.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
+            restored.nes.cpuMemory.load(0x5C00 + 6 * 32 + 5).toInt() shouldBe 0b10_000011
+            restored.write(0x5104, 2)
+            restored.read(0x5C00 + 6 * 32 + 5) shouldBe 0b10_000011
+        }
+
+        test("carry the nametable layout, the extended RAM as a table and the fill pattern") {
+            val saved = Mmc5Bench()
+            saved.write(0x5104, 0)
+            saved.write(0x5105, 0b11_10_01_00)
+            saved.write(0x5106, 0x42)
+            saved.write(0x5107, 0x02)
+            saved.poke(0x2805, 0x5A) // into the extended RAM
+
+            val restored = saved.restoredElsewhere()
+
+            restored.poke(0x2405, 0x77)
+            restored.peek(0x2005) shouldBe 0x00 // a different table from $2400
+            restored.peek(0x2805) shouldBe 0x5A
+            restored.peek(0x2C05) shouldBe 0x42
+            restored.peek(0x2FC0) shouldBe 0b10_10_10_10
+        }
+
+        test("carry the scanline counter, a pending IRQ and the line to the CPU") {
+            val saved = Mmc5Bench()
+            saved.write(0x5203, 5)
+            saved.write(0x5204, 0x80)
+            saved.scanlines(0..5)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.irq shouldBe true
+            restored.read(0x5204) shouldBe 0xC0
+            restored.irq shouldBe false
+            // The count goes on from where it was: with the target moved to 8, three more lines
+            restored.write(0x5203, 8)
+            restored.scanlines(6..7)
+            restored.irq shouldBe false
+            restored.scanlines(8..8)
+            restored.irq shouldBe true
+        }
+
+        test("carry the multiplier's operands") {
+            val saved = Mmc5Bench()
+            saved.write(0x5205, 12)
+            saved.write(0x5206, 34)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.read(0x5205) shouldBe 0x98
+            restored.read(0x5206) shouldBe 0x01
+        }
+
+        test("leave the mapper alone when the state is in a format it does not know") {
+            val state = ByteBuffer(1024, ByteBuffer.BO_LITTLE_ENDIAN)
+            MapperDefault(TestConsole().nes).stateSave(state) // what every mapper's state starts with
+            state.putInt(99)
+            repeat(64) { state.putInt(2) }
+            state.goTo(0)
+            val bench = Mmc5Bench()
+            bench.write(0x5114, 0x83)
+
+            bench.mapper.stateLoad(state)
+
+            bench.read(0x8000) shouldBe 3
+            bench.read(0xE000) shouldBe 15
         }
     }
 

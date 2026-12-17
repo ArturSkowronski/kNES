@@ -13,6 +13,7 @@
 
 package knes.emulator.mappers
 
+import knes.emulator.ByteBuffer
 import knes.emulator.NES
 import knes.emulator.Tile
 import knes.emulator.cpu.CPU
@@ -142,6 +143,83 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
         // Trigger reset
         cpu!!.requestIrq(CPU.IRQ_RESET)
+    }
+
+    override fun stateSave(buf: ByteBuffer?) {
+        super.stateSave(buf) // version byte and joypad state
+        buf!!.putInt(STATE_FORMAT)
+
+        buf.putInt(prgMode)
+        buf.putInt(chrMode)
+        buf.putInt(ramProtect1)
+        buf.putInt(ramProtect2)
+        buf.putInt(exramMode)
+        buf.putInt(nametableMapping)
+        buf.putInt(fillTile)
+        buf.putInt(fillColor)
+        for (reg in prgRegs) buf.putInt(reg)
+        for (reg in chrRegs) buf.putInt(reg)
+        buf.putInt(chrHigh)
+        buf.putBoolean(lastChrSetB)
+        buf.putBoolean(sprites8x16)
+        buf.putBoolean(substitutions)
+        buf.putInt(irqTarget)
+        buf.putBoolean(irqEnabled)
+        buf.putBoolean(irqPending)
+        buf.putBoolean(inFrame)
+        buf.putInt(scanlineCounter)
+        buf.putInt(multiplicand)
+        buf.putInt(multiplier)
+        for (byte in exram) buf.putByte(byte)
+        // All of PRG-RAM: CPU memory, saved separately, holds only the banks in view
+        buf.putByteArray(prgRam)
+    }
+
+    override fun stateLoad(buf: ByteBuffer?) {
+        super.stateLoad(buf)
+        if (buf!!.readInt() != STATE_FORMAT) {
+            // Not a state this version wrote. The console steps over the rest of it.
+            return
+        }
+
+        prgMode = buf.readInt()
+        chrMode = buf.readInt()
+        ramProtect1 = buf.readInt()
+        ramProtect2 = buf.readInt()
+        exramMode = buf.readInt()
+        nametableMapping = buf.readInt()
+        fillTile = buf.readInt()
+        fillColor = buf.readInt()
+        for (i in prgRegs.indices) prgRegs[i] = buf.readInt()
+        for (i in chrRegs.indices) chrRegs[i] = buf.readInt()
+        chrHigh = buf.readInt()
+        lastChrSetB = buf.readBoolean()
+        sprites8x16 = buf.readBoolean()
+        substitutions = buf.readBoolean()
+        irqTarget = buf.readInt()
+        irqEnabled = buf.readBoolean()
+        irqPending = buf.readBoolean()
+        inFrame = buf.readBoolean()
+        scanlineCounter = buf.readInt()
+        multiplicand = buf.readInt()
+        multiplier = buf.readInt()
+        for (i in exram.indices) exram[i] = buf.readByte().toInt() and 0xFF
+        buf.readByteArray(prgRam)
+
+        // Everything the registers imply is rebuilt from them, so that the mapper's
+        // bookkeeping, CPU memory and the PPU agree whatever was loaded before
+        windowBank.fill(UNMAPPED)
+        updatePRGBanks()
+        spritePages.fill(UNMAPPED)
+        backgroundPages.fill(UNMAPPED)
+        dataPages.fill(UNMAPPED)
+        updateCHRBanks()
+        updateNametables()
+        updateExramTable()
+        updateFillTable()
+        for (i in exram.indices) cpuMem.mem[0x5C00 + i] = exram[i].toShort()
+        // The CPU does not save the state of its /IRQ line; it is the MMC5's to hold
+        updateIrqLine()
     }
 
     override fun write(address: Int, value: Short) {
@@ -565,6 +643,9 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         private const val PRG_RAM_SIZE: Int = PRG_RAM_BANKS * 0x2000
 
         private const val UNMAPPED: Int = -1
+
+        /** Written after the base mapper's state; bumped whenever what follows changes. */
+        private const val STATE_FORMAT: Int = 1
 
         // The PPU's nametables as $5105 numbers them: 0 and 1 are the console's RAM
         private const val EXRAM_TABLE: Int = 2
