@@ -1103,6 +1103,17 @@ class PPU : PPUCycles {
         }
     }
 
+    /**
+     * Makes the next scanline fetch its background tiles again, instead of drawing
+     * another line of the row it fetched before.
+     *
+     * For a cartridge whose answers to [PpuBusExtension.backgroundTile] change from one
+     * scanline to the next: it calls this from [PpuBusExtension.scanlineStarted].
+     */
+    fun refetchBackground() {
+        validTileData = false
+    }
+
     fun triggerRendering() {
         if (scanline - vblankAdd >= 21 && scanline - vblankAdd <= 260) {
             // Render sprites, and combine:
@@ -1188,8 +1199,8 @@ class PPU : PPUCycles {
                             att = nameTable[curNt]!!.getAttrib(cntHT, cntVT).toInt()
                         } else {
                             // The cartridge may answer either fetch itself:
-                            t = extension.backgroundTile(cntHT, cntVT, pattern) ?: ptTile!![pattern]
-                            att = extension.backgroundAttribute(cntHT, cntVT)
+                            t = extension.backgroundTile(tile, cntHT, cntVT, pattern) ?: ptTile!![pattern]
+                            att = extension.backgroundAttribute(tile, cntHT, cntVT)
                             if (att < 0) {
                                 att = nameTable[curNt]!!.getAttrib(cntHT, cntVT).toInt()
                             }

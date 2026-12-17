@@ -21,8 +21,9 @@ import knes.emulator.Tile
  * Most boards only bank CHR, and the PPU never needs to ask them anything: they copy
  * the banks into its pattern tables and pick one of the standard mirrorings. A board
  * like the MMC5 sits on the PPU's address and data lines and answers some fetches
- * itself — a different tile for the same nametable byte, a palette per tile — and it
- * watches the fetches go by to count scanlines.
+ * itself — a different tile for the same nametable byte, a palette per tile, a strip
+ * of the screen that does not scroll — and it watches the fetches go by to count
+ * scanlines.
  *
  * A mapper that needs any of this implements the interface, and [PPU.setMapper] picks
  * it up. A mapper that does not costs the PPU a null check per background tile.
@@ -42,19 +43,27 @@ interface PpuBusExtension {
     fun renderingStopped()
 
     /**
-     * The pattern to draw for the background tile at [column], [row] of a nametable.
+     * The pattern to draw for a background tile.
+     *
+     * The tile is the [fetch]th of its scanline, counted from the left edge of the
+     * screen (0–31), and the PPU is reading it from [column], [row] of a nametable. The
+     * two only coincide while the picture is not scrolled sideways.
      *
      * [pattern] is what the PPU would use on its own: the nametable byte, plus 256 when
      * the background reads from the second pattern table. Return null to let it.
+     *
+     * The PPU asks once for a row of tiles and draws all eight lines of the row from
+     * the answer. A cartridge whose answer also depends on the scanline has to say so,
+     * with [PPU.refetchBackground].
      */
-    fun backgroundTile(column: Int, row: Int, pattern: Int): Tile?
+    fun backgroundTile(fetch: Int, column: Int, row: Int, pattern: Int): Tile?
 
     /**
-     * The palette for the background tile at [column], [row], as the PPU keeps it: the
-     * two palette bits shifted left by two, so 0, 4, 8 or 12. Return a negative number
-     * to use the attribute table instead.
+     * The palette for the same tile, as the PPU keeps it: the two palette bits shifted
+     * left by two, so 0, 4, 8 or 12. Return a negative number to use the attribute
+     * table instead.
      */
-    fun backgroundAttribute(column: Int, row: Int): Int
+    fun backgroundAttribute(fetch: Int, column: Int, row: Int): Int
 
     /**
      * The CPU is writing [value] through `$2007` to byte [offset] of nametable [table],

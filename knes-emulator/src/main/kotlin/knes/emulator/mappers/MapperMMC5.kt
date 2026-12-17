@@ -37,6 +37,9 @@ import knes.emulator.rom.ROMData
  * - 1KB of extended RAM at $5C00-$5FFF, used according to $5104 as a nametable, as
  *   extended attributes — a 4KB CHR bank and a palette for every background tile —
  *   or as plain RAM
+ * - Vertical split: a strip down the left or right of the screen that is drawn from
+ *   the extended RAM, does not scroll sideways and has its own vertical scroll and its
+ *   own CHR bank ($5200-$5202)
  * - Scanline counter with IRQ ($5203, $5204), and the "in frame" flag
  * - 8x8 -> 16 bit multiplier ($5205, $5206)
  *
@@ -47,8 +50,6 @@ import knes.emulator.rom.ROMData
  * game was built that way.
  *
  * Not emulated:
- * - TODO: vertical split mode ($5200-$5202). Used by the intro of Uchuu Keibitai SDF
- *   and the ending of Bandit Kings of Ancient China, and by nothing else.
  * - TODO: expansion audio ($5000-$5015): two pulse channels and a PCM channel. Writes
  *   are accepted and ignored, and the status registers read as silent. Castlevania III
  *   (US) does not use it; Just Breed, Metal Slader Glory and a few others do, and will
@@ -87,6 +88,13 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
     // What the MMC5 has overheard of the PPU's own registers
     private var sprites8x16: Boolean = false // $2000 bit 5
     private var substitutions: Boolean = false // $2001 bits 3 and 4: rendering is on
+
+    // Vertical split ($5200-$5202)
+    private var splitEnabled: Boolean = false
+    private var splitOnRight: Boolean = false
+    private var splitThreshold: Int = 0 // in tiles from the left edge of the screen
+    private var splitScroll: Int = 0
+    private var splitBank: Int = 0
 
     // Scanline counter ($5203, $5204). The MMC5 counts the scanlines it sees the PPU
     // fetch, starting from zero at the first, and raises "pending" when the count
@@ -180,6 +188,11 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         buf.putInt(scanlineCounter)
         buf.putInt(multiplicand)
         buf.putInt(multiplier)
+        buf.putBoolean(splitEnabled)
+        buf.putBoolean(splitOnRight)
+        buf.putInt(splitThreshold)
+        buf.putInt(splitScroll)
+        buf.putInt(splitBank)
         for (byte in exram) buf.putByte(byte)
         // All of PRG-RAM: CPU memory, saved separately, holds only the banks in view
         buf.putByteArray(prgRam)
@@ -213,6 +226,11 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         scanlineCounter = buf.readInt()
         multiplicand = buf.readInt()
         multiplier = buf.readInt()
+        splitEnabled = buf.readBoolean()
+        splitOnRight = buf.readBoolean()
+        splitThreshold = buf.readInt()
+        splitScroll = buf.readInt()
+        splitBank = buf.readInt()
         for (i in exram.indices) exram[i] = buf.readByte().toInt() and 0xFF
         buf.readByteArray(prgRam)
 
@@ -319,6 +337,20 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
                 updateCHRBanks()
             }
             0x5130 -> chrHigh = data and 0x03
+            0x5200 -> {
+                ppu!!.triggerRendering()
+                splitEnabled = (data and 0x80) != 0
+                splitOnRight = (data and 0x40) != 0
+                splitThreshold = data and 0x1F
+            }
+            0x5201 -> {
+                ppu!!.triggerRendering()
+                splitScroll = data
+            }
+            0x5202 -> {
+                ppu!!.triggerRendering()
+                splitBank = data
+            }
             0x5203 -> irqTarget = data
             0x5204 -> {
                 irqEnabled = (data and 0x80) != 0
@@ -545,9 +577,21 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
     // --- The PPU's side of the cartridge ---
 
-    override fun backgroundTile(column: Int, row: Int, pattern: Int): Tile? {
+    override fun backgroundTile(fetch: Int, column: Int, row: Int, pattern: Int): Tile? {
         // The MMC5 only answers for the PPU while it believes the PPU is rendering
         if (!substitutions) return null
+
+        if (inSplit(fetch)) {
+            // The split region: the extended RAM is its nametable, read by where the
+            // tile is on the screen — whatever cell the PPU thinks it is fetching —
+            // and the patterns come from a 4KB bank of the region's own.
+            val name = exram[((splitLine() shr 3) shl 5) + (fetch and 0x1F)]
+            return if (chrPageCount == 0) {
+                ppu!!.ptTile!![((splitBank and 1) shl 8) or name]
+            } else {
+                rom!!.getVromBankTiles(splitBank % rom!!.getVromBankCount())[name]
+            }
+        }
 
         if (exramMode == 1) {
             // Extended attributes: the byte of extended RAM for this cell names a 4KB
@@ -567,13 +611,54 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         return if (sprites8x16) backgroundTiles[pattern] else null
     }
 
-    override fun backgroundAttribute(column: Int, row: Int): Int {
+    override fun backgroundAttribute(fetch: Int, column: Int, row: Int): Int {
+        if (!substitutions) return -1
+
+        if (inSplit(fetch)) {
+            // The attribute byte is the split region's own, from the last 64 bytes of
+            // the extended RAM. Which two of its bits apply is still decided by the
+            // PPU, from the cell it believes it is fetching.
+            val line = splitLine()
+            val attribute = exram[0x3C0 + ((line shr 5) shl 3) + ((fetch and 0x1F) shr 2)]
+            val shift = ((row and 2) shl 1) or (column and 2)
+            return ((attribute shr shift) and 3) shl 2
+        }
+
         // Extended attributes: the top two bits of the same byte are the palette, for
         // this tile alone rather than for a 16x16 block
-        if (substitutions && exramMode == 1) {
+        if (exramMode == 1) {
             return (exram[(row shl 5) + column] shr 6) shl 2
         }
         return -1
+    }
+
+    /**
+     * Whether the [fetch]th tile of a scanline belongs to the vertical split region.
+     *
+     * The MMC5 finds the boundary by counting the PPU's fetches, so it is a place on
+     * the screen, not in a nametable. The region needs the extended RAM to be holding
+     * nametable data, which it is in modes 0 and 1.
+     */
+    private fun inSplit(fetch: Int): Boolean {
+        if (!splitEnabled || exramMode >= 2) return false
+        return if (splitOnRight) fetch >= splitThreshold else fetch < splitThreshold
+    }
+
+    /**
+     * The line of the split region's nametable that the current scanline shows.
+     *
+     * A counter of the MMC5's own: it starts each frame at $5201 and steps once a
+     * scanline, wrapping from 239 to 0 as a nametable does. Started beyond 239 it runs
+     * on through the attribute bytes first, as the PPU's own scroll would.
+     *
+     * It chooses the row of tiles and no more. Which of a tile's eight lines is drawn
+     * stays with the PPU, as it does on every board Nintendo made (they are wired in
+     * what the MMC5's documentation calls CL mode): a game is expected to keep the low
+     * three bits of $5201 in step with the PPU's fine scroll, and tiles roll if not.
+     */
+    private fun splitLine(): Int {
+        val line = splitScroll + scanlineCounter
+        return if (splitScroll < 240) line % 240 else if (line < 256) line else (line - 256) % 240
     }
 
     override fun scanlineStarted(line: Int) {
@@ -591,6 +676,12 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
             }
         }
         updateIrqLine()
+
+        if (splitEnabled) {
+            // The split region moves through its nametable at its own pace, so the
+            // row of tiles fetched for the scanline before may not do for this one
+            ppu!!.refetchBackground()
+        }
     }
 
     override fun renderingStopped() {
@@ -640,6 +731,10 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         prgRegs[4] = 0xFF
         chrHigh = 0
         irqEnabled = false
+        splitEnabled = false
+        splitOnRight = false
+        splitThreshold = 0
+        splitScroll = 0
         if (rom != null && exramMode != 3) {
             exramMode = 3
             updateExramTable()
@@ -658,7 +753,7 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
         private const val UNMAPPED: Int = -1
 
         /** Written after the base mapper's state; bumped whenever what follows changes. */
-        private const val STATE_FORMAT: Int = 1
+        private const val STATE_FORMAT: Int = 2
 
         // The PPU's nametables as $5105 numbers them: 0 and 1 are the console's RAM
         private const val EXRAM_TABLE: Int = 2

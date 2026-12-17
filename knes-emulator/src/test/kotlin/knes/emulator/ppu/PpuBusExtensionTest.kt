@@ -20,11 +20,21 @@ private class RecordingCartridge : MemoryMapper, PpuBusExtension {
     var acceptPatternWrites = true
     var tileAt: (column: Int, row: Int, pattern: Int) -> Tile? = { _, _, _ -> null }
     var attributeAt: (column: Int, row: Int) -> Int = { _, _ -> -1 }
+    var onScanline: (line: Int) -> Unit = {}
 
-    override fun scanlineStarted(line: Int) { lines += line }
+    /** Where on the screen each nametable cell was last fetched for: cell to fetch number. */
+    val fetches = mutableMapOf<Pair<Int, Int>, Int>()
+
+    override fun scanlineStarted(line: Int) {
+        lines += line
+        onScanline(line)
+    }
     override fun renderingStopped() { stops++ }
-    override fun backgroundTile(column: Int, row: Int, pattern: Int): Tile? = tileAt(column, row, pattern)
-    override fun backgroundAttribute(column: Int, row: Int): Int = attributeAt(column, row)
+    override fun backgroundTile(fetch: Int, column: Int, row: Int, pattern: Int): Tile? {
+        fetches[column to row] = fetch
+        return tileAt(column, row, pattern)
+    }
+    override fun backgroundAttribute(fetch: Int, column: Int, row: Int): Int = attributeAt(column, row)
     override fun nametableWrite(table: Int, offset: Int, value: Int): Boolean {
         nametableWrites += Triple(table, offset, value)
         return acceptNametableWrites
@@ -248,6 +258,39 @@ class PpuBusExtensionTest : FunSpec({
 
             asked[4 to 3] shouldBe 0x17E
             asked[5 to 3] shouldBe 0x100
+        }
+
+        test("tell the cartridge where on the screen a tile is, as well as which cell it comes from") {
+            val bench = Bench()
+            bench.ppu.updateControlReg2(0x0A)
+            // Scrolled three tiles to the right: the screen starts at column 3.
+            bench.ppu.scrollWrite((3 * 8).toShort())
+            bench.ppu.scrollWrite(0.toShort())
+
+            bench.runFrames(2)
+
+            bench.cartridge.fetches[3 to 0] shouldBe 0
+            bench.cartridge.fetches[31 to 0] shouldBe 28
+            bench.cartridge.fetches[0 to 0] shouldBe 29 // the next nametable along
+            bench.cartridge.fetches[2 to 5] shouldBe 31
+        }
+
+        test("fetch a row of tiles once, unless the cartridge asks for it again") {
+            val bench = Bench()
+            bench.palettes()
+            // A different tile on every scanline, for a cartridge that says so and one that does not.
+            var line = 0
+            bench.cartridge.tileAt = { _, _, _ -> solidTile(1 + line % 2) }
+            bench.ppu.updateControlReg2(0x0A)
+
+            bench.cartridge.onScanline = { line = it }
+            bench.runFrames(2)
+            bench.console.pixel(100, 82) shouldBe bench.console.pixel(100, 83)
+
+            bench.cartridge.onScanline = { line = it; bench.ppu.refetchBackground() }
+            bench.runFrames(2)
+            bench.console.pixel(100, 82) shouldBe bench.console.colour(0x01)
+            bench.console.pixel(100, 83) shouldBe bench.console.colour(0x02)
         }
 
         test("use the palette the cartridge supplies for a cell") {

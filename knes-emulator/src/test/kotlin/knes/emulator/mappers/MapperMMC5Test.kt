@@ -43,7 +43,7 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4, prepare: TestCartr
 
     /** The page the background is drawn from. */
     fun backgroundPage(slot: Int): Int =
-        pageOfTile.getValue(mapper.backgroundTile(0, 0, slot * 64) ?: nes.ppu.ptTile!![slot * 64])
+        pageOfTile.getValue(mapper.backgroundTile(0, 0, 0, slot * 64) ?: nes.ppu.ptTile!![slot * 64])
 
     /** The page a read through `$2007` finds. */
     fun dataPage(slot: Int): Int {
@@ -53,7 +53,21 @@ private class Mmc5Bench(prgBanks: Int = 8, chrBanks: Int = 4, prepare: TestCartr
 
     /** The page the background cell at [column], [row] is drawn from when the nametable holds [pattern] there. */
     fun backgroundPageAt(column: Int, row: Int, pattern: Int): Int =
-        pageOfTile.getValue(mapper.backgroundTile(column, row, pattern) ?: nes.ppu.ptTile!![pattern])
+        pageOfTile.getValue(suppliedTile(column, row, pattern) ?: nes.ppu.ptTile!![pattern])
+
+    // What the cartridge answers when the PPU fetches the background cell at [column],
+    // [row]. The screen is taken to be unscrolled, so the cell is also the [column]th
+    // tile from the left edge.
+
+    /** The tile the cartridge supplies, or null where it leaves the PPU to its own. */
+    fun suppliedTile(column: Int, row: Int, pattern: Int = 0): Tile? = mapper.backgroundTile(column, column, row, pattern)
+
+    /** The palette the cartridge supplies, times four, or -1 where the attribute table decides. */
+    fun suppliedPalette(column: Int, row: Int): Int = mapper.backgroundAttribute(column, column, row)
+
+    /** The page the cartridge supplies a tile from, or null where it leaves the PPU to its own. */
+    fun suppliedPage(fetch: Int, column: Int = fetch, row: Int = 0): Int? =
+        mapper.backgroundTile(fetch, column, row, 0)?.let { pageOfTile.getValue(it) }
 
     fun spritePages(): List<Int> = (0..7).map { spritePage(it) }
 
@@ -606,7 +620,7 @@ class MapperMMC5Test : FunSpec({
             for (i in 0..7) bench.write(0x5120 + i, i + 1)
 
             bench.nes.ppuMemory.load(0x0010).toInt() shouldBe 0x5A
-            bench.mapper.backgroundTile(0, 0, 0) shouldBe null
+            bench.suppliedTile(0, 0) shouldBe null
         }
     }
 
@@ -1127,9 +1141,9 @@ class MapperMMC5Test : FunSpec({
             bench.extendedAttribute(column = 6, row = 6, value = 0b11_000000)
 
             // The PPU keeps a palette number as an offset into its colours: times four.
-            bench.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
-            bench.mapper.backgroundAttribute(6, 6) shouldBe 3 * 4
-            bench.mapper.backgroundAttribute(7, 6) shouldBe 0
+            bench.suppliedPalette(5, 6) shouldBe 2 * 4
+            bench.suppliedPalette(6, 6) shouldBe 3 * 4
+            bench.suppliedPalette(7, 6) shouldBe 0
         }
 
         test("take the top two bits of the bank from \$5130 as it stands when the tile is drawn") {
@@ -1159,8 +1173,8 @@ class MapperMMC5Test : FunSpec({
 
             bench.write(0x5104, 0)
 
-            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
-            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+            bench.suppliedTile(5, 6) shouldBe null
+            bench.suppliedPalette(5, 6) shouldBe -1
         }
 
         test("stop while the MMC5 believes rendering is off") {
@@ -1168,16 +1182,16 @@ class MapperMMC5Test : FunSpec({
             bench.extendedAttribute(column = 5, row = 6, value = 0b10_000011)
 
             // $2001 has not been written yet
-            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
-            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+            bench.suppliedTile(5, 6) shouldBe null
+            bench.suppliedPalette(5, 6) shouldBe -1
 
             bench.write(0x2001, 0x08)
             bench.backgroundPageAt(5, 6, pattern = 0) shouldBe 12
-            bench.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
+            bench.suppliedPalette(5, 6) shouldBe 2 * 4
 
             bench.write(0x2001, 0x00)
-            bench.mapper.backgroundTile(5, 6, 0) shouldBe null
-            bench.mapper.backgroundAttribute(5, 6) shouldBe -1
+            bench.suppliedTile(5, 6) shouldBe null
+            bench.suppliedPalette(5, 6) shouldBe -1
         }
 
         // Tile $24 is a different solid colour in each of three banks.
@@ -1248,6 +1262,267 @@ class MapperMMC5Test : FunSpec({
 
             bench.runFrames(1)
             bench.cell(5, 6) shouldBe bench.colour(0x22)
+        }
+    }
+
+    context("vertical split") {
+        // $5200 is ESxWWWWW: on or off, which side, and how many tiles from the left
+        // edge of the screen the boundary is. Inside the region the picture comes from
+        // the extended RAM laid out as a nametable, with a CHR bank of its own ($5202),
+        // and it stays where it is whatever the PPU is scrolled to.
+
+        /** Fills the extended RAM as the split region's nametable, cell by cell. */
+        fun Mmc5Bench.splitTable(name: (column: Int, row: Int) -> Int) {
+            write(0x5104, 2) // as plain RAM it takes writes at any time
+            for (row in 0..29) {
+                for (column in 0..31) write(0x5C00 + row * 32 + column, name(column, row))
+            }
+            write(0x5104, 0)
+        }
+
+        // Tiles $00, $40, $80 and $C0 are in the four pages of a 4 KB bank, so a page
+        // number says which was drawn. With bank 3 selected those are pages 12 to 15.
+        fun splitBench(name: (column: Int, row: Int) -> Int) = Mmc5Bench().apply {
+            splitTable(name)
+            write(0x5202, 3)
+            write(0x2001, 0x08)
+        }
+
+        test("on the left, takes the tiles before the boundary") {
+            val bench = splitBench { _, _ -> 0x40 }
+
+            bench.write(0x5200, 0x80 or 8)
+
+            for (fetch in 0..7) bench.suppliedPage(fetch) shouldBe 13
+            for (fetch in 8..31) bench.suppliedPage(fetch) shouldBe null
+        }
+
+        test("on the right, takes the tiles from the boundary on") {
+            val bench = splitBench { _, _ -> 0x40 }
+
+            bench.write(0x5200, 0xC0 or 24)
+
+            for (fetch in 0..23) bench.suppliedPage(fetch) shouldBe null
+            for (fetch in 24..31) bench.suppliedPage(fetch) shouldBe 13
+        }
+
+        test("is read by place on the screen, not by the cell the PPU is fetching") {
+            val bench = splitBench { column, _ -> (column % 4) * 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+
+            // The PPU is scrolled somewhere else entirely; the third tile across is still column 2.
+            bench.suppliedPage(fetch = 2, column = 17, row = 9) shouldBe 14
+            bench.suppliedPage(fetch = 3, column = 18, row = 9) shouldBe 15
+        }
+
+        test("has a vertical scroll of its own, counted in scanlines from the top of the screen") {
+            val bench = splitBench { _, row -> (row % 4) * 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 16) // two rows down
+
+            bench.scanlines(0..0)
+            bench.suppliedPage(fetch = 0) shouldBe 14
+
+            bench.scanlines(1..7)
+            bench.suppliedPage(fetch = 0) shouldBe 14
+
+            bench.scanlines(8..8)
+            bench.suppliedPage(fetch = 0) shouldBe 15
+        }
+
+        test("wraps from the last row of its nametable to the first") {
+            val bench = splitBench { _, row -> (row % 4) * 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 232) // row 29
+
+            bench.scanlines(0..7)
+            bench.suppliedPage(fetch = 0) shouldBe 13
+
+            bench.scanlines(8..8)
+            bench.suppliedPage(fetch = 0) shouldBe 12
+        }
+
+        test("scrolled past the last row, shows the attribute bytes as tiles before it wraps") {
+            val bench = splitBench { _, _ -> 0x00 }
+            bench.write(0x5104, 2)
+            bench.write(0x5C00 + 31 * 32, 0x80) // where a nametable keeps attributes
+            bench.write(0x5104, 0)
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 248)
+
+            bench.scanlines(0..7)
+            bench.suppliedPage(fetch = 0) shouldBe 14
+
+            bench.scanlines(8..8)
+            bench.suppliedPage(fetch = 0) shouldBe 12
+        }
+
+        test("draws from the bank in \$5202, whatever the bank registers say") {
+            val bench = splitBench { _, _ -> 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5101, 3)
+            for (i in 0..11) bench.write(0x5120 + i, 20 + i)
+
+            bench.write(0x5202, 5)
+
+            bench.suppliedPage(fetch = 0) shouldBe 5 * 4 + 1
+        }
+
+        test("takes its palettes from the attribute bytes of the extended RAM") {
+            val bench = splitBench { _, _ -> 0x00 }
+            bench.write(0x5104, 2)
+            bench.write(0x5FC0, 0b11_10_01_00) // the first 32x32 pixels of the region
+            bench.write(0x5104, 0)
+            bench.write(0x5200, 0x80 or 8)
+
+            // The byte is the region's own. Which quarter of it applies is the PPU's
+            // choice, made from the cell it is fetching.
+            bench.mapper.backgroundAttribute(0, 0, 0) shouldBe 0 * 4
+            bench.mapper.backgroundAttribute(2, 2, 0) shouldBe 1 * 4
+            bench.mapper.backgroundAttribute(0, 0, 2) shouldBe 2 * 4
+            bench.mapper.backgroundAttribute(2, 2, 2) shouldBe 3 * 4
+            bench.mapper.backgroundAttribute(8, 8, 0) shouldBe -1 // outside the region
+        }
+
+        test("is off unless bit 7 of \$5200 is set") {
+            val bench = splitBench { _, _ -> 0x40 }
+
+            bench.write(0x5200, 0x00 or 8)
+
+            bench.suppliedPage(fetch = 0) shouldBe null
+        }
+
+        test("is off while the extended RAM is plain RAM") {
+            val bench = splitBench { _, _ -> 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+            bench.suppliedPage(fetch = 0) shouldBe 13
+
+            bench.write(0x5104, 2)
+            bench.suppliedPage(fetch = 0) shouldBe null
+
+            bench.write(0x5104, 3)
+            bench.suppliedPage(fetch = 0) shouldBe null
+        }
+
+        test("is off while the MMC5 believes rendering is off") {
+            val bench = splitBench { _, _ -> 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+
+            bench.write(0x2001, 0x00)
+
+            bench.suppliedPage(fetch = 0) shouldBe null
+            bench.mapper.backgroundAttribute(0, 0, 0) shouldBe -1
+        }
+
+        test("leaves extended attributes to the rest of the screen") {
+            val bench = splitBench { _, _ -> 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5104, 2)
+            bench.write(0x5C00 + 20, 0b10_000111) // palette 2, bank 7 for column 20 of the top row
+            bench.write(0x5104, 1)
+
+            // Inside the region the same RAM is a nametable and nothing else
+            bench.suppliedPage(fetch = 0) shouldBe 13
+            // Outside it, each cell has its own bank and palette as usual
+            bench.suppliedPage(fetch = 20) shouldBe 7 * 4
+            bench.suppliedPalette(20, 0) shouldBe 2 * 4
+        }
+
+        test("is switched off by a reset") {
+            val bench = splitBench { _, _ -> 0x40 }
+            bench.write(0x5200, 0x80 or 8)
+
+            bench.mapper.reset()
+            bench.write(0x5104, 0) // the reset also made the extended RAM read-only
+
+            bench.suppliedPage(fetch = 0) shouldBe null
+        }
+
+        // What the PPU makes of it. The main picture is tile $24 everywhere, through
+        // fill mode: colour 1 in palette 0. The split region's nametable alternates
+        // rows of tile $30 and tile $31, which in its bank are colours 2 and 3, and its
+        // attribute bytes ask for palette 2 everywhere.
+        fun paintedBench() = Mmc5Bench {
+            solidTile(bank = 0, tile = 0x24, colour = 1)
+            solidTile(bank = 5, tile = 0x30, colour = 2)
+            solidTile(bank = 5, tile = 0x31, colour = 3)
+        }.apply {
+            palettes()
+            write(0x5105, 0b11_11_11_11)
+            write(0x5106, 0x24)
+            splitTable { _, row -> 0x30 + row % 2 }
+            write(0x5104, 2)
+            for (i in 0x3C0..0x3FF) write(0x5C00 + i, 0b10_10_10_10)
+            write(0x5104, 0)
+            write(0x5202, 5)
+        }
+
+        test("the PPU draws the region from the extended RAM and the rest as before") {
+            val bench = paintedBench()
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(1, 6) shouldBe bench.colour(0x22)
+            bench.cell(7, 6) shouldBe bench.colour(0x22)
+            bench.cell(7, 7) shouldBe bench.colour(0x23)
+            bench.cell(8, 6) shouldBe bench.colour(0x01)
+            bench.cell(30, 7) shouldBe bench.colour(0x01)
+        }
+
+        test("the PPU draws a region on the right the same way") {
+            val bench = paintedBench()
+            bench.write(0x5200, 0xC0 or 24)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(23, 6) shouldBe bench.colour(0x01)
+            bench.cell(24, 6) shouldBe bench.colour(0x22)
+            bench.cell(30, 7) shouldBe bench.colour(0x23)
+        }
+
+        test("the region stays put when the rest of the picture is scrolled sideways") {
+            val bench = paintedBench()
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x2005, 5 * 8) // five tiles across
+            bench.write(0x2005, 0)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(1, 6) shouldBe bench.colour(0x22)
+            bench.cell(7, 7) shouldBe bench.colour(0x23)
+            bench.cell(8, 6) shouldBe bench.colour(0x01)
+        }
+
+        test("the region scrolls on its own: a whole row here, and its rows change places") {
+            val bench = paintedBench()
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 8)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(7, 6) shouldBe bench.colour(0x23)
+            bench.cell(7, 7) shouldBe bench.colour(0x22)
+            bench.cell(8, 6) shouldBe bench.colour(0x01)
+        }
+
+        test("the region can scroll by a part of a row, changing tiles in the middle of the PPU's") {
+            // Boards are wired so that the PPU still chooses which line of a tile is
+            // drawn; only the choice of tile follows the region's scroll. Out of step
+            // by four lines, a row of the region starts half way down a row of the PPU's.
+            val bench = paintedBench()
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 4)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.console.pixel(7 * 8 + 3, 6 * 8 + 2) shouldBe bench.colour(0x22) // region line 54: row 6
+            bench.console.pixel(7 * 8 + 3, 6 * 8 + 5) shouldBe bench.colour(0x23) // region line 57: row 7
         }
     }
 
@@ -1358,7 +1633,7 @@ class MapperMMC5Test : FunSpec({
             val restored = saved.restoredElsewhere()
 
             restored.backgroundPageAt(5, 6, pattern = 0) shouldBe 12
-            restored.mapper.backgroundAttribute(5, 6) shouldBe 2 * 4
+            restored.suppliedPalette(5, 6) shouldBe 2 * 4
             restored.nes.cpuMemory.load(0x5C00 + 6 * 32 + 5).toInt() shouldBe 0b10_000011
             restored.write(0x5104, 2)
             restored.read(0x5C00 + 6 * 32 + 5) shouldBe 0b10_000011
@@ -1398,6 +1673,22 @@ class MapperMMC5Test : FunSpec({
             restored.irq shouldBe false
             restored.scanlines(8..8)
             restored.irq shouldBe true
+        }
+
+        test("carry the vertical split") {
+            val saved = Mmc5Bench()
+            saved.write(0x2001, 0x08)
+            saved.write(0x5104, 2)
+            for (row in 0..29) saved.write(0x5C00 + row * 32 + 24, (row % 4) * 0x40)
+            saved.write(0x5104, 0)
+            saved.write(0x5200, 0xC0 or 24) // the right-hand quarter of the screen
+            saved.write(0x5201, 16)
+            saved.write(0x5202, 3)
+
+            val restored = saved.restoredElsewhere()
+
+            restored.suppliedPage(fetch = 23) shouldBe null
+            restored.suppliedPage(fetch = 24) shouldBe 14 // bank 3, and two rows down its table
         }
 
         test("carry the multiplier's operands") {
