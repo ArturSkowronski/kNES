@@ -49,6 +49,20 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
     var irqRequested: Boolean = false
     private var irqType = 0
 
+    /**
+     * The level-sensitive /IRQ input, as cartridge hardware drives it.
+     *
+     * [requestIrq] is an edge: one request, serviced at the next instruction or lost if
+     * interrupts are masked at that moment. Hardware that holds the line low until it is
+     * acknowledged — the MMC5's scanline counter — cannot be expressed that way, because
+     * a game is entitled to leave interrupts masked for a while and still be interrupted
+     * once it executes CLI. While this is true the CPU takes an IRQ whenever the I flag
+     * allows it, and keeps taking one after every RTI until whoever set it clears it.
+     *
+     * Not part of the CPU's savestate: whoever drives the line restores it.
+     */
+    var irqLine: Boolean = false
+
     // Op/Inst Data:
     private var opdata: IntArray? = null
 
@@ -136,6 +150,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
         irqRequested = false
         irqType = 0
+        irqLine = false
 
         // Reset Stack pointer:
         REG_SP = 0x01FF
@@ -254,6 +269,11 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
             if (stopRunning) break
 
             // Check interrupts:
+            if (irqLine && F_INTERRUPT == 0 && !irqRequested) {
+                // A held /IRQ line, and the CPU is able to take it.
+                irqRequested = true
+                irqType = IRQ_NORMAL
+            }
             if (irqRequested) {
                 temp =
                     (F_CARRY) or
@@ -269,12 +289,14 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
                 F_INTERRUPT_NEW = F_INTERRUPT
                 when (irqType) {
                     0 -> {
-                        // Normal IRQ:
-                        if (F_INTERRUPT != 0) {
-                            System.out.println("Interrupt was masked.");
-                            break
+                        // Normal IRQ. A request that arrives while interrupts are masked
+                        // is dropped, as it was in vNES. The Java original said `break`
+                        // here to leave its switch; ported to Kotlin the same word left
+                        // the run loop instead, with the request still pending, so every
+                        // later step returned at once having executed nothing.
+                        if (F_INTERRUPT == 0) {
+                            doIrq(temp)
                         }
-                        doIrq(temp)
                     }
 
                     1 -> {
