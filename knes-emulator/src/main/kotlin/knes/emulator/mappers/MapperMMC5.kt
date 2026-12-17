@@ -624,11 +624,13 @@ class MapperMMC5(nes: NES) : MapperDefault(nes), PpuBusExtension {
 
         if (inSplit(fetch)) {
             // The attribute byte is the split region's own, from the last 64 bytes of
-            // the extended RAM. Which two of its bits apply is still decided by the
-            // PPU, from the cell it believes it is fetching.
-            val line = splitLine()
-            val attribute = exram[0x3C0 + ((line shr 5) shl 3) + ((fetch and 0x1F) shr 2)]
-            val shift = ((row and 2) shl 1) or (column and 2)
+            // the extended RAM, and so is the choice of which quarter of it applies:
+            // both go by where the tile is in the region, not by the cell the PPU
+            // believes it is fetching.
+            val tileRow = splitLine() shr 3
+            val tileColumn = fetch and 0x1F
+            val attribute = exram[0x3C0 + ((tileRow shr 2) shl 3) + (tileColumn shr 2)]
+            val shift = ((tileRow and 2) shl 1) or (tileColumn and 2)
             return ((attribute shr shift) and 3) shl 2
         }
 

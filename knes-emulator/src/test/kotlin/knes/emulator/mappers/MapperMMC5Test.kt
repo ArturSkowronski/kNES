@@ -1410,13 +1410,29 @@ class MapperMMC5Test : FunSpec({
             bench.write(0x5104, 0)
             bench.write(0x5200, 0x80 or 8)
 
-            // The byte is the region's own. Which quarter of it applies is the PPU's
-            // choice, made from the cell it is fetching.
-            bench.mapper.backgroundAttribute(0, 0, 0) shouldBe 0 * 4
-            bench.mapper.backgroundAttribute(2, 2, 0) shouldBe 1 * 4
-            bench.mapper.backgroundAttribute(0, 0, 2) shouldBe 2 * 4
-            bench.mapper.backgroundAttribute(2, 2, 2) shouldBe 3 * 4
-            bench.mapper.backgroundAttribute(8, 8, 0) shouldBe -1 // outside the region
+            // The byte is the region's own, and so is the choice of quarter: both go by
+            // where the tile is in the region. The PPU is fetching some other cell.
+            bench.mapper.backgroundAttribute(0, 17, 9) shouldBe 0 * 4
+            bench.mapper.backgroundAttribute(2, 19, 9) shouldBe 1 * 4
+
+            bench.write(0x5201, 16) // two rows down the region's nametable
+            bench.mapper.backgroundAttribute(0, 17, 9) shouldBe 2 * 4
+            bench.mapper.backgroundAttribute(2, 19, 9) shouldBe 3 * 4
+
+            bench.mapper.backgroundAttribute(8, 25, 9) shouldBe -1 // outside the region
+        }
+
+        test("takes each block of 4x4 tiles from its own attribute byte") {
+            val bench = splitBench { _, _ -> 0x00 }
+            bench.write(0x5104, 2)
+            bench.write(0x5FC0 + 8 + 1, 0b00_00_00_11) // rows 4-7, columns 4-7
+            bench.write(0x5104, 0)
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x5201, 32) // four rows down
+
+            bench.mapper.backgroundAttribute(4, 0, 0) shouldBe 3 * 4
+            bench.mapper.backgroundAttribute(6, 0, 0) shouldBe 0 * 4
+            bench.mapper.backgroundAttribute(3, 0, 0) shouldBe 0 * 4
         }
 
         test("is off unless bit 7 of \$5200 is set") {
@@ -1529,6 +1545,27 @@ class MapperMMC5Test : FunSpec({
 
             bench.cell(1, 6) shouldBe bench.colour(0x22)
             bench.cell(7, 7) shouldBe bench.colour(0x23)
+            bench.cell(8, 6) shouldBe bench.colour(0x01)
+        }
+
+        test("the region's palettes stay put as well") {
+            // Each quarter of an attribute byte asks for a different palette. Two tiles
+            // of sideways scroll would swap the quarters over if the PPU's cell chose.
+            val bench = paintedBench()
+            bench.write(0x5104, 2)
+            for (i in 0x3C0..0x3FF) bench.write(0x5C00 + i, 0b11_10_01_00)
+            bench.write(0x5104, 0)
+            bench.write(0x5200, 0x80 or 8)
+            bench.write(0x2005, 2 * 8)
+            bench.write(0x2005, 0)
+            bench.write(0x2001, 0x0A)
+
+            bench.runFrames(2)
+
+            bench.cell(1, 4) shouldBe bench.colour(0x02) // top left of a block
+            bench.cell(2, 4) shouldBe bench.colour(0x12) // top right
+            bench.cell(1, 6) shouldBe bench.colour(0x22) // bottom left
+            bench.cell(2, 6) shouldBe bench.colour(0x32) // bottom right
             bench.cell(8, 6) shouldBe bench.colour(0x01)
         }
 
