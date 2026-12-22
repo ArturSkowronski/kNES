@@ -387,6 +387,24 @@ is tracked rather than logged ad hoc. The suite **skips itself** when `roms/` is
 those files cannot be redistributed, so CI stays green and a developer with them gets the
 coverage.
 
+**MMC5 (mapper 5) was added 2026-12-17**, out of catalogue order and without a commercial
+ROM to hand, because BX3D runs on nothing else. It is the first mapper here that does
+more than move banks: it needs a level-triggered /IRQ on the CPU (`CPU.irqLine`) and a
+seam into the PPU's fetches and scanlines (`PpuBusExtension`), both added for it and both
+there for MMC3 to use next.
+
+With no ROM, the evidence is of three kinds. `MapperMMC5Test` takes the NESdev page
+register by register. `MapperMMC5ProgramTest` assembles small 6502 programs — bank
+switches, an IRQ-driven split, extended attributes — and runs them through `loadRom`, so
+the CPU, PPU and mapper are exercised together. And three public homebrew test ROMs were
+run by hand and compared with what a cartridge is known to show; they found one rule the
+page states too briefly (8x8 sprites reset which CHR set `$2007` reads from). Those ROMs
+are not in the repository. `CommercialRomCompatibilityTest` picks up any mapper 5 ROM in
+`roms/` for a boot-and-draw check, so Castlevania III is covered the day it is there.
+
+Not done: the MMC5's expansion audio, and battery saves — for which kNES has no
+mechanism under any mapper.
+
 **Still open:** mappers nobody here has a ROM for. Every commercial ROM available is
 mapper 1 (`vnes.nes` reads as 64 but has junk in header bytes 8–15, so `ROM.load`
 correctly masks it to NROM). UxROM (2) and CNROM (3) are the obvious next ones by

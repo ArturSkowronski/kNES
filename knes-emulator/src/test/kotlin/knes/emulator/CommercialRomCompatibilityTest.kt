@@ -39,6 +39,23 @@ private val EXPECTED = listOf(
     ),
 )
 
+/**
+ * Every mapper 5 ROM in [directory], whatever it is called.
+ *
+ * MMC5 is not tracked by name and boot marker like the list above: no MMC5 ROM was at
+ * hand when the mapper was written, so there is no known-good value to expect. Whatever
+ * the owner drops in — Castlevania III (US) is the obvious one — gets a smoke test.
+ */
+private fun mmc5Roms(directory: File?): List<File> =
+    directory?.listFiles { file -> file.isFile && file.extension.equals("nes", ignoreCase = true) }
+        ?.filter { file ->
+            val rom = ROM({}, {})
+            rom.load(file.absolutePath)
+            rom.isValid() && rom.mapperType == MapperProducer.MMC5
+        }
+        ?.sortedBy { it.name }
+        .orEmpty()
+
 private fun romsDirectory(): File? {
     var dir: File? = File(System.getProperty("user.dir"))
     repeat(4) {
@@ -160,11 +177,54 @@ class CommercialRomCompatibilityTest : FunSpec({
             playing.size shouldBeGreaterThan 5
         }
 
+    val mmc5 = mmc5Roms(roms)
+
+    if (mmc5.isEmpty()) {
+        // Shows as skipped, so the gap is visible in the report.
+        test("an MMC5 ROM in roms/ boots and draws a picture").config(enabled = false) {}
+    }
+
+    for (rom in mmc5) {
+        test("${rom.name}: boots on the MMC5 and draws a picture") {
+            var mostColours = 0
+            var frames = 0
+            val recordingHost = object : NesHost {
+                override fun sendErrorMsg(message: String) {}
+                override fun sendDebugMessage(message: String) {}
+                override fun destroy() {}
+                override fun getJoy1(): InputHandler = object : InputHandler {
+                    override fun getKeyState(padKey: Int): Short = 0x40
+                }
+                override fun getJoy2(): InputHandler? = null
+                override fun getTimer(): HiResTimer = HiResTimer()
+                override fun imageReady(skipFrame: Boolean, buffer: IntArray) {
+                    // A title screen may fade in and out; the fullest frame is what counts.
+                    if (frames++ % 10 == 0) {
+                        mostColours = maxOf(mostColours, buffer.map { it and 0xFFFFFF }.toSet().size)
+                    }
+                }
+            }
+            val nes = NES(recordingHost, NesConfig.HEADLESS)
+
+            nes.loadRom(rom.absolutePath) shouldBe true
+            nes.isMapperSupported shouldBe true
+            nes.romIdentity!!.mapperId shouldBe MapperProducer.MMC5
+
+            // Ten seconds: past any logo, into a title screen or an attract mode.
+            repeat(600) { nes.stepFrame() }
+
+            nes.cpu.crash shouldBe false
+            (0 until 0x0800).count { nes.readByte(it) != 0 } shouldBeGreaterThan 16
+            mostColours shouldBeGreaterThan 3
+        }
+    }
+
     test("the suite reports whether it ran against real ROMs") {
         // Not an assertion about the emulator — a note in the output so a green run
         // cannot be mistaken for coverage that did not happen.
         val found = EXPECTED.count { roms?.let { dir -> File(dir, it.file).isFile } == true }
         println("commercial ROM compatibility: ${found}/${EXPECTED.size} ROMs available in ${roms?.path ?: "(no roms directory)"}")
+        println("commercial ROM compatibility: ${mmc5.size} MMC5 ROM(s) found" + mmc5.joinToString(prefix = ": ") { it.name }.takeIf { mmc5.isNotEmpty() }.orEmpty())
         true shouldBe true
     }
 })

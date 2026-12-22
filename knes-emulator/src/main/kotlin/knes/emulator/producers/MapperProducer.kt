@@ -16,6 +16,7 @@ package knes.emulator.producers
 import knes.emulator.NES
 import knes.emulator.mappers.MapperDefault
 import knes.emulator.mappers.MapperMMC1
+import knes.emulator.mappers.MapperMMC5
 import knes.emulator.mappers.MemoryMapper
 import knes.emulator.rom.ROMData
 import java.util.function.Consumer
@@ -39,6 +40,7 @@ class MapperProducer
     fun produce(nes: NES, romData: ROMData): MemoryMapper = when (romData.mapperType) {
         NROM -> MapperDefault(nes)
         MMC1 -> MapperMMC1(nes)
+        MMC5 -> MapperMMC5(nes)
         else -> {
             // Substituting NROM lets the ROM "load" and then produce nonsense. The
             // substitution stays for now, because the UIs tolerate it, but callers can
@@ -54,6 +56,7 @@ class MapperProducer
     companion object {
         const val NROM: Int = 0
         const val MMC1: Int = 1
+        const val MMC5: Int = 5
 
         /**
          * Mappers with a real implementation.
@@ -61,7 +64,7 @@ class MapperProducer
          * One source of truth. There used to be two — the `when` above and a separate
          * membership check — which is how a list like this drifts.
          */
-        val SUPPORTED: Set<Int> = setOf(NROM, MMC1)
+        val SUPPORTED: Set<Int> = setOf(NROM, MMC1, MMC5)
 
         fun isSupported(mapperType: Int): Boolean = mapperType in SUPPORTED
     }

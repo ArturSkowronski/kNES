@@ -443,11 +443,13 @@ class NES @JvmOverloads constructor(
             val mapperProducer = MapperProducer(Consumer { message: String? -> host.sendErrorMsg(message!!) })
             val memoryMapper = mapperProducer.produce(this, rom as ROMData)
 
+            // The header's mirroring goes in before the mapper loads, so that a board
+            // which lays out its own nametables has the last word.
+            ppu.setMirroring(rom.mirroringType)
             memoryMapper.loadROM(rom)
 
             cpu.setMapper(memoryMapper)
             ppu.setMapper(memoryMapper)
-            ppu.setMirroring(rom.mirroringType)
 
             this.memoryMapper = memoryMapper
             isMapperSupported = MapperProducer.isSupported(rom.mapperType)

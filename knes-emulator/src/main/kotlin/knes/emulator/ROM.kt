@@ -13,6 +13,7 @@
 
 package knes.emulator
 
+import knes.emulator.producers.MapperProducer
 import knes.emulator.rom.ROMData
 import knes.emulator.utils.FileLoader
 import java.io.RandomAccessFile
@@ -152,7 +153,13 @@ class ROM(private val showLoadProgress: Consumer<Int>, private val showErrorMsg:
         const val SINGLESCREEN_MIRRORING4: Int = 6
         const val CHRROM_MIRRORING: Int = 7
 
-        val mapperName: Array<String> = Array(255) { "Unknown Mapper" }.apply { this[0] = "NROM" }
-        val mapperSupported: BooleanArray = BooleanArray(255).apply { this[0] = true }
+        val mapperName: Array<String> = Array(255) { "Unknown Mapper" }.apply {
+            this[MapperProducer.NROM] = "NROM"
+            this[MapperProducer.MMC1] = "MMC1"
+            this[MapperProducer.MMC5] = "MMC5"
+        }
+
+        // Asked of the factory rather than listed again here, so the two cannot disagree.
+        val mapperSupported: BooleanArray = BooleanArray(255) { MapperProducer.isSupported(it) }
     }
 }
