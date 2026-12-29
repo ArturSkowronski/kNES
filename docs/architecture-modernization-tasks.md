@@ -319,10 +319,11 @@ a companion asserts that *different* input produces a different run — otherwis
 
 ### E1. Turn `nestest.nes` into a real fixture — **M** — *done 2026-09-21*
 
-**kNES passes nestest — official and unofficial opcode tests both report `0x00`.** It
-always did. The fixture was broken, not the emulator.
+**kNES passes nestest, official and unofficial opcodes, since 2026-12-29.** This section
+used to say it always had. It had not: the CPU stopped at instruction 5006, on the first
+unofficial opcode, and the two zeros were result bytes nobody had written yet.
 
-The story, because it cost two passes to get right:
+The story, because it cost three passes to get right:
 
 1. The original test ran with the PPU unclocked, so the ROM parked in the vblank wait at
    `$C008` and never touched RAM. `$0002 == 0x00` held only because the test zeroed RAM
@@ -338,11 +339,17 @@ The story, because it cost two passes to get right:
 than in a comment. With it, the trace reads `C000: 4C (3) | C5F5: A2 (2) | ...` — straight
 into the opcode suite — and both result bytes come back zero.
 
+That was still not a pass. The ROM writes the bytes last, the CPU had crashed on the first
+unofficial opcode, and a crashed CPU executes nothing and reports nothing. A run against
+the golden log showed it. The stable unofficial opcodes are implemented now, and the
+fixture asserts that the CPU is still running at the end.
+
 A test pins the trap: assigning the program counter without draining misses automated mode
 entirely.
 
-**Still open:** golden-log comparison against the reference `nestest.log`, which is not in
-the repo.
+The golden log has been compared by hand: all 8,991 lines agree, cycle counts included.
+
+**Still open:** that comparison as a test. The reference `nestest.log` is not in the repo.
 
 ### E2. Mappers beyond NROM/MMC1 — **L** — *compatibility made honest 2026-09-22*
 

@@ -86,6 +86,22 @@ object CpuInfo {
     const val INS_TYA: Int = 55
     const val INS_DUMMY: Int = 56 // dummy instruction used for 'halting' the processor some cycles
 
+
+    // Unofficial instructions. Only the stable ones: what the chip does with the rest
+    // depends on analogue effects, so they still count as invalid.
+    const val INS_SLO: Int = 57
+    const val INS_RLA: Int = 58
+    const val INS_SRE: Int = 59
+    const val INS_RRA: Int = 60
+    const val INS_SAX: Int = 61
+    const val INS_LAX: Int = 62
+    const val INS_DCP: Int = 63
+    const val INS_ISC: Int = 64
+    const val INS_ANC: Int = 65
+    const val INS_ALR: Int = 66
+    const val INS_ARR: Int = 67
+    const val INS_AXS: Int = 68
+
     // -------------------------------- //
     // Addressing modes:
     const val ADDR_ZP: Int = 0
@@ -416,6 +432,111 @@ object CpuInfo {
 
         // TYA:
         setOp(INS_TYA, 0x98, ADDR_IMP, 1, 2)
+
+        // SLO:
+        setOp(INS_SLO, 0x07, ADDR_ZP, 2, 5)
+        setOp(INS_SLO, 0x17, ADDR_ZPX, 2, 6)
+        setOp(INS_SLO, 0x0F, ADDR_ABS, 3, 6)
+        setOp(INS_SLO, 0x1F, ADDR_ABSX, 3, 7)
+        setOp(INS_SLO, 0x1B, ADDR_ABSY, 3, 7)
+        setOp(INS_SLO, 0x03, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_SLO, 0x13, ADDR_POSTIDXIND, 2, 8)
+
+        // RLA:
+        setOp(INS_RLA, 0x27, ADDR_ZP, 2, 5)
+        setOp(INS_RLA, 0x37, ADDR_ZPX, 2, 6)
+        setOp(INS_RLA, 0x2F, ADDR_ABS, 3, 6)
+        setOp(INS_RLA, 0x3F, ADDR_ABSX, 3, 7)
+        setOp(INS_RLA, 0x3B, ADDR_ABSY, 3, 7)
+        setOp(INS_RLA, 0x23, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_RLA, 0x33, ADDR_POSTIDXIND, 2, 8)
+
+        // SRE:
+        setOp(INS_SRE, 0x47, ADDR_ZP, 2, 5)
+        setOp(INS_SRE, 0x57, ADDR_ZPX, 2, 6)
+        setOp(INS_SRE, 0x4F, ADDR_ABS, 3, 6)
+        setOp(INS_SRE, 0x5F, ADDR_ABSX, 3, 7)
+        setOp(INS_SRE, 0x5B, ADDR_ABSY, 3, 7)
+        setOp(INS_SRE, 0x43, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_SRE, 0x53, ADDR_POSTIDXIND, 2, 8)
+
+        // RRA:
+        setOp(INS_RRA, 0x67, ADDR_ZP, 2, 5)
+        setOp(INS_RRA, 0x77, ADDR_ZPX, 2, 6)
+        setOp(INS_RRA, 0x6F, ADDR_ABS, 3, 6)
+        setOp(INS_RRA, 0x7F, ADDR_ABSX, 3, 7)
+        setOp(INS_RRA, 0x7B, ADDR_ABSY, 3, 7)
+        setOp(INS_RRA, 0x63, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_RRA, 0x73, ADDR_POSTIDXIND, 2, 8)
+
+        // DCP:
+        setOp(INS_DCP, 0xC7, ADDR_ZP, 2, 5)
+        setOp(INS_DCP, 0xD7, ADDR_ZPX, 2, 6)
+        setOp(INS_DCP, 0xCF, ADDR_ABS, 3, 6)
+        setOp(INS_DCP, 0xDF, ADDR_ABSX, 3, 7)
+        setOp(INS_DCP, 0xDB, ADDR_ABSY, 3, 7)
+        setOp(INS_DCP, 0xC3, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_DCP, 0xD3, ADDR_POSTIDXIND, 2, 8)
+
+        // ISC:
+        setOp(INS_ISC, 0xE7, ADDR_ZP, 2, 5)
+        setOp(INS_ISC, 0xF7, ADDR_ZPX, 2, 6)
+        setOp(INS_ISC, 0xEF, ADDR_ABS, 3, 6)
+        setOp(INS_ISC, 0xFF, ADDR_ABSX, 3, 7)
+        setOp(INS_ISC, 0xFB, ADDR_ABSY, 3, 7)
+        setOp(INS_ISC, 0xE3, ADDR_PREIDXIND, 2, 8)
+        setOp(INS_ISC, 0xF3, ADDR_POSTIDXIND, 2, 8)
+
+        // SAX:
+        setOp(INS_SAX, 0x87, ADDR_ZP, 2, 3)
+        setOp(INS_SAX, 0x97, ADDR_ZPY, 2, 4)
+        setOp(INS_SAX, 0x8F, ADDR_ABS, 3, 4)
+        setOp(INS_SAX, 0x83, ADDR_PREIDXIND, 2, 6)
+
+        // LAX:
+        setOp(INS_LAX, 0xA7, ADDR_ZP, 2, 3)
+        setOp(INS_LAX, 0xB7, ADDR_ZPY, 2, 4)
+        setOp(INS_LAX, 0xAF, ADDR_ABS, 3, 4)
+        setOp(INS_LAX, 0xBF, ADDR_ABSY, 3, 4)
+        setOp(INS_LAX, 0xA3, ADDR_PREIDXIND, 2, 6)
+        setOp(INS_LAX, 0xB3, ADDR_POSTIDXIND, 2, 5)
+
+        // Immediate-only combinations, and the second encoding of SBC:
+        setOp(INS_ANC, 0x0B, ADDR_IMM, 2, 2)
+        setOp(INS_ANC, 0x2B, ADDR_IMM, 2, 2)
+        setOp(INS_ALR, 0x4B, ADDR_IMM, 2, 2)
+        setOp(INS_ARR, 0x6B, ADDR_IMM, 2, 2)
+        setOp(INS_AXS, 0xCB, ADDR_IMM, 2, 2)
+        setOp(INS_SBC, 0xEB, ADDR_IMM, 2, 2)
+
+        // NOPs that still have an operand:
+        setOp(INS_NOP, 0x1A, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0x3A, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0x5A, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0x7A, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0xDA, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0xFA, ADDR_IMP, 1, 2)
+        setOp(INS_NOP, 0x80, ADDR_IMM, 2, 2)
+        setOp(INS_NOP, 0x82, ADDR_IMM, 2, 2)
+        setOp(INS_NOP, 0x89, ADDR_IMM, 2, 2)
+        setOp(INS_NOP, 0xC2, ADDR_IMM, 2, 2)
+        setOp(INS_NOP, 0xE2, ADDR_IMM, 2, 2)
+        setOp(INS_NOP, 0x04, ADDR_ZP, 2, 3)
+        setOp(INS_NOP, 0x44, ADDR_ZP, 2, 3)
+        setOp(INS_NOP, 0x64, ADDR_ZP, 2, 3)
+        setOp(INS_NOP, 0x14, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0x34, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0x54, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0x74, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0xD4, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0xF4, ADDR_ZPX, 2, 4)
+        setOp(INS_NOP, 0x0C, ADDR_ABS, 3, 4)
+        setOp(INS_NOP, 0x1C, ADDR_ABSX, 3, 4)
+        setOp(INS_NOP, 0x3C, ADDR_ABSX, 3, 4)
+        setOp(INS_NOP, 0x5C, ADDR_ABSX, 3, 4)
+        setOp(INS_NOP, 0x7C, ADDR_ABSX, 3, 4)
+        setOp(INS_NOP, 0xDC, ADDR_ABSX, 3, 4)
+        setOp(INS_NOP, 0xFC, ADDR_ABSX, 3, 4)
 
 
         cycTable = intArrayOf(

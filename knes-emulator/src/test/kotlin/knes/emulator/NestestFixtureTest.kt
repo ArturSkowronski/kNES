@@ -86,6 +86,12 @@ class NestestFixtureTest : FunSpec({
         Nestest().run().result(RESULT_UNOFFICIAL) shouldBe 0x00
     }
 
+    test("the suite runs to its end without an invalid opcode") {
+        // The result codes start at zero and are written last, so a CPU that stops half
+        // way reads as a pass. It did: the first unofficial opcode ended the run.
+        Nestest().run().nes.cpu.crash shouldBe false
+    }
+
     test("skipping the interrupt drain misses automated mode entirely") {
         // Assigning the program counter by hand without draining sends the CPU to the
         // reset vector: the ROM runs its normal boot and parks in the vblank wait.
