@@ -32,6 +32,8 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import knes.api.EmbeddedApiServer
+import knes.controllers.ControllerPorts
+import knes.controllers.ControllerSettingsFile
 import knes.controllers.GamepadController
 import knes.emulator.NES
 import knes.emulator.ui.GUIAdapter
@@ -52,13 +54,19 @@ fun main() {
         var isEmulatorRunning by remember { mutableStateOf(false) }
 
         val gamepadController = remember { GamepadController() }
-        val inputHandler = remember { ComposeInputHandler(gamepadController) }
+        val settingsFile = remember { ControllerSettingsFile() }
+        var saveFailed by remember { mutableStateOf(false) }
+        val ports = remember {
+            ControllerPorts(gamepadController, settingsFile.load()) { saveFailed = !settingsFile.save(it) }
+        }
+        val inputHandler = remember { ComposeInputHandler(ports) }
 
         val screenView = remember { ComposeScreenView(1) }
-        val nes = remember { NES(GUIAdapter(inputHandler, screenView)) }
+        val nes = remember { NES(GUIAdapter(inputHandler, screenView, ports.two)) }
         val composeUI = remember { ComposeUI(nes, screenView) }
         val focusRequester = remember { FocusRequester() }
         var showMonitor by remember { mutableStateOf(false) }
+        var showControllers by remember { mutableStateOf(false) }
 
         val apiServer = remember { EmbeddedApiServer(nes) }
         var apiRunning by remember { mutableStateOf(false) }
@@ -88,6 +96,10 @@ fun main() {
             ProfileMonitorWindow(nes = nes, onClose = { showMonitor = false })
         }
 
+        if (showControllers) {
+            ControllersWindow(ports, saveFailed, onClose = { showControllers = false })
+        }
+
         Window(
             onCloseRequest = ::exitApplication,
             title = "kNES Emulator",
@@ -98,6 +110,7 @@ fun main() {
             LaunchedEffect(Unit) {
                 focusRequester.requestFocus()
             }
+            ReleaseKeysWithoutFocus(ports)
 
             MaterialTheme {
                 Surface(
@@ -129,6 +142,13 @@ fun main() {
                                 focusRequester.requestFocus()
                             }) {
                                 Text(if (showMonitor) "Hide Monitor" else "Monitor")
+                            }
+
+                            Button(onClick = {
+                                showControllers = !showControllers
+                                focusRequester.requestFocus()
+                            }) {
+                                Text(if (showControllers) "Hide Controllers" else "Controllers")
                             }
 
                             Button(onClick = {

@@ -16,6 +16,13 @@ package knes.emulator.input
 interface InputHandler {
     fun getKeyState(padKey: Int): Short
 
+    /**
+     * Whether the pad is plugged in right now. The second port asks on every read, so a
+     * host can plug a pad in and pull it out while a game runs. An empty port reads as
+     * zero, which is not the same as a pad nobody is touching.
+     */
+    val isConnected: Boolean get() = true
+
     companion object {
         const val KEY_A: Int = 0
         const val KEY_B: Int = 1

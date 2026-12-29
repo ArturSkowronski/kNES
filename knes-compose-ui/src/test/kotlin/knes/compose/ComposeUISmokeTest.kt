@@ -12,6 +12,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import knes.controllers.ControllerPorts
 import knes.controllers.GamepadController
 import knes.emulator.NES
 import knes.emulator.ui.GUIAdapter
@@ -28,7 +29,7 @@ class ComposeUISmokeTest {
         rule.setContent {
             val screenView = remember { ComposeScreenView(1) }
             val gamepadController = remember { GamepadController() }
-            val inputHandler = remember { ComposeInputHandler(gamepadController) }
+            val inputHandler = remember { ComposeInputHandler(ControllerPorts(gamepadController)) }
             val nes = remember { NES(GUIAdapter(inputHandler, screenView)) }
             val composeUI = remember { ComposeUI(nes, screenView) }
 

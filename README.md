@@ -50,6 +50,12 @@ session, or a savestate.
 
 Gamepad (Switch Joy-Con, Xbox-style controllers) also supported.
 
+In the Compose UI, **Controllers** opens the settings of both ports: plug in a second pad,
+change any key, and choose which gamepad each player holds. Changes apply while the game
+runs and are kept in `~/.knes/controllers.properties`. The second pad starts unplugged; its
+keys are WASD for the D-pad, G for A, F for B, T for Start and R for Select. The Skiko
+and terminal interfaces have one pad with fixed keys.
+
 ## Project Structure
 
 The project is organized into the following modules:

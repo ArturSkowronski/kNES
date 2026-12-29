@@ -407,7 +407,8 @@ open class MapperDefault(nes: NES) : MemoryMapper {
 
     override fun joy2Read(): Short {
         // Nothing plugged in reads as no buttons, which is what this port always said.
-        val ret = if (inputHandler2 == null) 0 else padRead(inputHandler2, joy2StrobeState)
+        val pad = inputHandler2?.takeIf { it.isConnected }
+        val ret = if (pad == null) 0 else padRead(pad, joy2StrobeState)
         joy2StrobeState = nextStrobeState(joy2StrobeState)
         return ret
     }
