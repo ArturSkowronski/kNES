@@ -59,6 +59,26 @@ class ControllerPayloadTest : FunSpec({
         console().readPort(0x4017) shouldBe List(8) { 0 }
     }
 
+    test("a second pad can be plugged in and pulled out while the game runs") {
+        var plugged = false
+        val nes = console(second = object : InputHandler {
+            override fun getKeyState(padKey: Int): Short = 0x41
+            override val isConnected: Boolean get() = plugged
+        })
+        // All 24 reads, and all the bits: exactly what a console with no second pad answers.
+        fun raw(nes: NES): List<Int> {
+            nes.readPort(0x4017)
+            nes.memoryMapper!!.write(0x4016, 1)
+            nes.memoryMapper!!.write(0x4016, 0)
+            return List(24) { nes.memoryMapper!!.load(0x4017).toInt() }
+        }
+        raw(nes) shouldBe raw(console())
+        plugged = true
+        nes.readPort(0x4017) shouldBe List(8) { 1 }
+        plugged = false
+        raw(nes) shouldBe raw(console())
+    }
+
     test("SLO shifts memory and ORs it into A") {
         val nes = console()
         nes.poke(0x01, 0x83)

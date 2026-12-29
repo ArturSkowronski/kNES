@@ -22,7 +22,8 @@ import knes.emulator.utils.HiResTimer
  */
 class GUIAdapter(
     private val inputHandler: InputHandler,
-    private val screenView: ScreenView
+    private val screenView: ScreenView,
+    private val inputHandler2: InputHandler? = null
 ) : GUI {
     private val timer: HiResTimer = HiResTimer()
 
@@ -31,7 +32,7 @@ class GUIAdapter(
     }
 
     override fun getJoy2(): InputHandler? {
-        return null
+        return inputHandler2
     }
 
     override fun getTimer(): HiResTimer {
