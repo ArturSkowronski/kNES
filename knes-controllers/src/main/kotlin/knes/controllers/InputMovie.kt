@@ -63,7 +63,7 @@ class InputMovie private constructor(
             else -> throw MovieFormatException("${file.name} is neither an .fm2 nor an .r08 movie")
         }
 
-        internal fun r08(bytes: ByteArray): InputMovie {
+        fun r08(bytes: ByteArray): InputMovie {
             if (bytes.isEmpty() || bytes.size % 2 != 0) {
                 throw MovieFormatException("An .r08 movie is pairs of bytes, and this one is ${bytes.size} bytes long")
             }

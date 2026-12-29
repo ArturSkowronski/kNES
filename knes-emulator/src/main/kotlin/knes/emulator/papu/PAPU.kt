@@ -691,6 +691,10 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     }
 
 
+    /** Throws the sound away instead of playing it. Playing it is what holds the console to real time. */
+    @Volatile
+    var fastForward: Boolean = false
+
     // Writes the sound buffer to the output line:
     override fun writeBuffer() {
         if (line == null) {

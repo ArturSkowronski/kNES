@@ -468,7 +468,9 @@ class PPU : PPUCycles {
         endFrame()
 
         val tmp = papu.bufferPos
-        if (config.enableSound && config.timeEmulation && tmp > 0) {
+        if (papu.fastForward) {
+            papu.bufferPos = 0
+        } else if (config.enableSound && config.timeEmulation && tmp > 0) {
             val min_avail = papu.line!!.getBufferSize() - 4 * tmp
 
             var timeToSleep = papu.getMillisToAvailableAbove(min_avail)

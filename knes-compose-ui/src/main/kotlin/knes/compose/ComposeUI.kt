@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.IntSize
 import knes.controllers.InputMovie
 import knes.controllers.MovieFormatException
 import knes.controllers.MoviePlayer
+import knes.controllers.ace.AceRunner
 import knes.emulator.NES
 import java.io.File
 import java.io.IOException
@@ -34,6 +35,9 @@ import java.io.IOException
 class ComposeUI(val nes: NES, val screenView: ComposeScreenView, private val movies: MoviePlayer? = null) {
 
     private var romPath: String? = null
+
+    /** Types programs into Super Mario Bros. through the pads. Null when there is no movie player to do it with. */
+    val aces: AceRunner? = movies?.let { AceRunner(nes, it) }
 
     fun startEmulator() {
         nes.startEmulation()
@@ -45,8 +49,12 @@ class ComposeUI(val nes: NES, val screenView: ComposeScreenView, private val mov
 
     fun loadRom(path: String): Boolean {
         movies?.stop()
+        aces?.reset()
         return nes.loadRom(path).also { romPath = if (it) path else null }
     }
+
+    /** Switches the console off and on, with the same ROM in it. */
+    fun powerOn(): Boolean = (romPath?.let(::loadRom) == true).also { if (it) startEmulator() }
 
     /**
      * Powers the console on again with the loaded ROM and plays [file] on both pads.

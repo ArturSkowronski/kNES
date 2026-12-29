@@ -51,9 +51,9 @@ private fun classpathPainter(path: String): BitmapPainter {
     }
 }
 
-private fun chooseMovie(): File? {
-    val dialog = FileDialog(null as Frame?, "Play Movie", FileDialog.LOAD)
-    dialog.setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in InputMovie.EXTENSIONS }
+private fun chooseMovie(title: String = "Play Movie", extensions: List<String> = InputMovie.EXTENSIONS): File? {
+    val dialog = FileDialog(null as Frame?, title, FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in extensions }
     dialog.isVisible = true
     return dialog.file?.let { File(dialog.directory, it) }
 }
@@ -78,6 +78,7 @@ fun main() {
         val focusRequester = remember { FocusRequester() }
         var showMonitor by remember { mutableStateOf(false) }
         var showControllers by remember { mutableStateOf(false) }
+        var showAces by remember { mutableStateOf(false) }
 
         val apiServer = remember { EmbeddedApiServer(nes) }
         var apiRunning by remember { mutableStateOf(false) }
@@ -109,6 +110,19 @@ fun main() {
 
         if (showControllers) {
             ControllersWindow(ports, saveFailed, onClose = { showControllers = false })
+        }
+
+        val aces = composeUI.aces
+        if (showAces && aces != null) {
+            AceWindow(
+                runner = aces,
+                ports = ports,
+                position = beside(windowState),
+                onKeyEvent = inputHandler::keyEventHandler,
+                powerOn = { isEmulatorRunning = composeUI.powerOn() },
+                chooseTape = { chooseMovie("Mario ACE", listOf("r08")) },
+                onClose = { showAces = false }
+            )
         }
 
         Window(
@@ -195,13 +209,25 @@ fun main() {
                             }
                         }
 
-                        MovieBar(
-                            player = movies,
-                            choose = ::chooseMovie,
-                            play = { file -> composeUI.playMovie(file).also { isEmulatorRunning = true } },
-                            afterClick = { focusRequester.requestFocus() },
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            MovieBar(
+                                player = movies,
+                                choose = { chooseMovie() },
+                                play = { file -> composeUI.playMovie(file).also { isEmulatorRunning = true } },
+                                afterClick = { focusRequester.requestFocus() },
+                                modifier = Modifier.weight(1f)
+                            )
+                            Button(onClick = {
+                                showAces = !showAces
+                                focusRequester.requestFocus()
+                            }) {
+                                Text(if (showAces) "Hide Mario ACE" else "Mario ACE")
+                            }
+                        }
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

@@ -66,6 +66,11 @@ class NES @JvmOverloads constructor(
     var frameCount: Long = 0L
         private set
 
+    /** Run as fast as the machine can, without sound, instead of at the console's speed. */
+    var fastForward: Boolean
+        get() = papu.fastForward
+        set(value) { papu.fastForward = value }
+
     /** Called at each frame boundary, after the host has been handed the image. */
     var onFrame: ((Long) -> Unit)? = null
 

@@ -69,6 +69,27 @@ on kNES only if the game's timing comes out the same here. The window says when 
 names a different dump. Movies that start from a savestate, need four controllers, or press
 Reset on the way are refused.
 
+### Mario ACE
+
+With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of eleven
+things the game was never meant to do. Two are from December 2026, when this was discovered: the
+57-second ending and Mario-GPT, a language model that answers in 2 KB of RAM. The others are
+ours: World -1, worlds past the last one, swimming in the sky, Bowser in place of every
+enemy, your own text, a game of Snake. Pick one and press **Run it**
+when it is green, which is while the title screen waits with one player selected. kNES then
+plays Mario to a glitch in World 1-2 where the game executes what the pads say, types the
+program in through both of them, and hands your own pads back. Nothing is patched: it is all
+button presses. Getting there takes a minute, or a few seconds with **Fast forward to the
+glitch**.
+
+**From a file** runs somebody else's tape (`.r08`) if it uses the same receiver as ours, as
+[NICE PIPES](https://nice-pipes-rny88g.voyager.site/) does. Only what comes after the glitch
+is taken from it, so it works even when its own route does not fit your dump of the game.
+
+Our programs are 6502 assembly in `knes-controllers/src/main/resources/ace`. The route to the
+glitch and the ending come from [ratnes](https://github.com/mikolalysenko/ratnes), and
+Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), both MIT.
+
 ## Project Structure
 
 The project is organized into the following modules:
