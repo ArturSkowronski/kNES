@@ -23,6 +23,12 @@ interface InputHandler {
      */
     val isConnected: Boolean get() = true
 
+    /**
+     * The game has strobed the pads and will now read the buttons one by one, from A on.
+     * Both ports are strobed at once, whichever of them is read afterwards.
+     */
+    fun strobed() {}
+
     companion object {
         const val KEY_A: Int = 0
         const val KEY_B: Int = 1

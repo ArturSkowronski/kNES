@@ -56,6 +56,19 @@ runs and are kept in `~/.knes/controllers.properties`. The second pad starts unp
 keys are WASD for the D-pad, G for A, F for B, T for Start and R for Select. The Skiko
 and terminal interfaces have one pad with fixed keys.
 
+### Movies
+
+**Play Movie** in the Compose UI powers the loaded game on again and feeds it recorded input
+through both ports, the second one included whether or not a pad is plugged in there. It
+plays FCEUX text movies (`.fm2`) and raw dumps with two bytes for every time the game reads
+its pads (`.r08`), which is how programs are typed into *Super Mario Bros.* through the
+controllers. Your own pads come back when the movie ends or you stop it.
+
+A movie is exact to the frame, so it only works on the dump of the game it was made on, and
+on kNES only if the game's timing comes out the same here. The window says when an `.fm2`
+names a different dump. Movies that start from a savestate, need four controllers, or press
+Reset on the way are refused.
+
 ## Project Structure
 
 The project is organized into the following modules:

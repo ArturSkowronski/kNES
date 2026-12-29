@@ -35,10 +35,13 @@ import knes.api.EmbeddedApiServer
 import knes.controllers.ControllerPorts
 import knes.controllers.ControllerSettingsFile
 import knes.controllers.GamepadController
+import knes.controllers.InputMovie
+import knes.controllers.MoviePlayer
 import knes.emulator.NES
 import knes.emulator.ui.GUIAdapter
 import java.awt.FileDialog
 import java.awt.Frame
+import java.io.File
 
 @Composable
 private fun classpathPainter(path: String): BitmapPainter {
@@ -48,9 +51,16 @@ private fun classpathPainter(path: String): BitmapPainter {
     }
 }
 
+private fun chooseMovie(): File? {
+    val dialog = FileDialog(null as Frame?, "Play Movie", FileDialog.LOAD)
+    dialog.setFilenameFilter { _, name -> name.substringAfterLast('.').lowercase() in InputMovie.EXTENSIONS }
+    dialog.isVisible = true
+    return dialog.file?.let { File(dialog.directory, it) }
+}
+
 fun main() {
     application {
-        val windowState = rememberWindowState(width = 800.dp, height = 700.dp)
+        val windowState = rememberWindowState(width = 800.dp, height = 750.dp)
         var isEmulatorRunning by remember { mutableStateOf(false) }
 
         val gamepadController = remember { GamepadController() }
@@ -62,8 +72,9 @@ fun main() {
         val inputHandler = remember { ComposeInputHandler(ports) }
 
         val screenView = remember { ComposeScreenView(1) }
-        val nes = remember { NES(GUIAdapter(inputHandler, screenView, ports.two)) }
-        val composeUI = remember { ComposeUI(nes, screenView) }
+        val movies = remember { MoviePlayer(inputHandler, ports.two) }
+        val nes = remember { NES(GUIAdapter(movies.one, screenView, movies.two)) }
+        val composeUI = remember { ComposeUI(nes, screenView, movies) }
         val focusRequester = remember { FocusRequester() }
         var showMonitor by remember { mutableStateOf(false) }
         var showControllers by remember { mutableStateOf(false) }
@@ -183,6 +194,14 @@ fun main() {
                                 Text("Load ROM")
                             }
                         }
+
+                        MovieBar(
+                            player = movies,
+                            choose = ::chooseMovie,
+                            play = { file -> composeUI.playMovie(file).also { isEmulatorRunning = true } },
+                            afterClick = { focusRequester.requestFocus() },
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp)
+                        )
 
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(top = 16.dp),

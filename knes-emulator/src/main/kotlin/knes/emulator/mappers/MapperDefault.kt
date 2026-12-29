@@ -381,6 +381,8 @@ open class MapperDefault(nes: NES) : MemoryMapper {
                 if (value.toInt() == 0 && joypadLastWrite == 1) {
                     joy1StrobeState = 0
                     joy2StrobeState = 0
+                    inputHandler.strobed()
+                    inputHandler2?.strobed()
                 }
                 joypadLastWrite = value.toInt()
             }
