@@ -400,34 +400,33 @@ open class MapperDefault(nes: NES) : MemoryMapper {
     }
 
     override fun joy1Read(): Short {
-        val ret: Short
-
-        when (joy1StrobeState) {
-            0 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_A)
-            1 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_B)
-            2 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_SELECT)
-            3 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_START)
-            4 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_UP)
-            5 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_DOWN)
-            6 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_LEFT)
-            7 -> ret = inputHandler.getKeyState(InputHandler.Companion.KEY_RIGHT)
-            8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18 -> ret = 0.toShort()
-            19 -> ret = 1.toShort()
-            else -> ret = 0
-        }
-
-        joy1StrobeState++
-        if (joy1StrobeState == 24) {
-            joy1StrobeState = 0
-        }
-
+        val ret = padRead(inputHandler, joy1StrobeState)
+        joy1StrobeState = nextStrobeState(joy1StrobeState)
         return ret
     }
 
     override fun joy2Read(): Short {
-        ///TODO: Support for second controller
-        return 0
+        // Nothing plugged in reads as no buttons, which is what this port always said.
+        val ret = if (inputHandler2 == null) 0 else padRead(inputHandler2, joy2StrobeState)
+        joy2StrobeState = nextStrobeState(joy2StrobeState)
+        return ret
     }
+
+    /** What a controller answers on read number [state] after the strobe. */
+    private fun padRead(handler: InputHandler, state: Int): Short = when (state) {
+        0 -> handler.getKeyState(InputHandler.Companion.KEY_A)
+        1 -> handler.getKeyState(InputHandler.Companion.KEY_B)
+        2 -> handler.getKeyState(InputHandler.Companion.KEY_SELECT)
+        3 -> handler.getKeyState(InputHandler.Companion.KEY_START)
+        4 -> handler.getKeyState(InputHandler.Companion.KEY_UP)
+        5 -> handler.getKeyState(InputHandler.Companion.KEY_DOWN)
+        6 -> handler.getKeyState(InputHandler.Companion.KEY_LEFT)
+        7 -> handler.getKeyState(InputHandler.Companion.KEY_RIGHT)
+        19 -> 1
+        else -> 0
+    }
+
+    private fun nextStrobeState(state: Int): Int = if (state == 23) 0 else state + 1
 
     override fun loadROM(romData: ROMData?) {
         this.rom = romData

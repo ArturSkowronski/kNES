@@ -393,20 +393,14 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
                 10 -> {
                     // Pre-indexed Indirect mode. Find the 16-bit address starting at the given location plus
                     // the current X register. The value is the contents of that address.
-                    addr = load(opaddr + 2)
-                    if ((addr and 0xFF00) != ((addr + REG_X) and 0xFF00)) {
-                        cycleAdd = 1
-                    }
-                    addr += REG_X
-                    addr = addr and 0xFF
-                    addr = load16bit(addr)
+                    addr = loadPointer(load(opaddr + 2) + REG_X)
                 }
 
                 11 -> {
                     // Post-indexed Indirect mode. Find the 16-bit address contained in the given location
                     // (and the one following). Add to that address the contents of the Y register. Fetch the value
                     // stored at that adress.
-                    addr = load16bit(load(opaddr + 2))
+                    addr = loadPointer(load(opaddr + 2))
                     if ((addr and 0xFF00) != ((addr + REG_Y) and 0xFF00)) {
                         cycleAdd = 1
                     }
@@ -494,7 +488,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on carry clear
                     if (F_CARRY == 0) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -506,7 +500,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on carry set
                     if (F_CARRY == 1) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -518,7 +512,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on zero
                     if (F_ZERO == 0) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -541,7 +535,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on negative result
                     if (F_SIGN == 1) {
-                        cycleCount++
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -553,7 +547,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on not zero
                     if (F_ZERO != 0) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -565,7 +559,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on positive result
                     if (F_SIGN == 0) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -603,7 +597,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on overflow clear
                     if (F_OVERFLOW == 0) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -615,7 +609,7 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
 
                     // Branch on overflow set
                     if (F_OVERFLOW == 1) {
-                        cycleCount += (if ((opaddr and 0xFF00) != (addr and 0xFF00)) 2 else 1)
+                        cycleCount += branchCycles(REG_PC, addr)
                         REG_PC = addr
                     }
                 }
@@ -853,7 +847,16 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
                     F_ZERO = temp
                 }
 
-                33 -> {}
+                33 -> {
+                    // *******
+                    // * NOP *
+                    // *******
+
+                    // The unofficial ones with an address do read it, and a register read counts.
+                    if (addrMode == 3 || addrMode == 8) load(addr)
+                    cycleCount += cycleAdd
+                }
+
                 34 -> {
                     // *******
                     // * ORA *
@@ -1142,6 +1145,175 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
                     F_ZERO = REG_Y
                 }
 
+                57 -> {
+                    // *******
+                    // * SLO *  (unofficial)
+                    // *******
+
+                    // ASL memory, then ORA it.
+                    temp = load(addr)
+                    F_CARRY = (temp shr 7) and 1
+                    temp = (temp shl 1) and 0xFF
+                    write(addr, temp.toShort())
+                    REG_ACC = REG_ACC or temp
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                }
+
+                58 -> {
+                    // *******
+                    // * RLA *  (unofficial)
+                    // *******
+
+                    // ROL memory, then AND it.
+                    temp = load(addr)
+                    add = F_CARRY
+                    F_CARRY = (temp shr 7) and 1
+                    temp = ((temp shl 1) and 0xFF) + add
+                    write(addr, temp.toShort())
+                    REG_ACC = REG_ACC and temp
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                }
+
+                59 -> {
+                    // *******
+                    // * SRE *  (unofficial)
+                    // *******
+
+                    // LSR memory, then EOR it.
+                    temp = load(addr)
+                    F_CARRY = temp and 1
+                    temp = temp shr 1
+                    write(addr, temp.toShort())
+                    REG_ACC = REG_ACC xor temp
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                }
+
+                60 -> {
+                    // *******
+                    // * RRA *  (unofficial)
+                    // *******
+
+                    // ROR memory, then ADC it.
+                    add = load(addr)
+                    temp = (add shr 1) + (F_CARRY shl 7)
+                    F_CARRY = add and 1
+                    add = temp
+                    write(addr, add.toShort())
+                    temp = REG_ACC + add + F_CARRY
+                    F_OVERFLOW = if ((REG_ACC xor add) and 0x80 == 0 && (REG_ACC xor temp) and 0x80 != 0) 1 else 0
+                    F_CARRY = if (temp > 255) 1 else 0
+                    F_SIGN = (temp shr 7) and 1
+                    REG_ACC = temp and 0xFF
+                    F_ZERO = REG_ACC
+                }
+
+                61 -> {
+                    // *******
+                    // * SAX *  (unofficial)
+                    // *******
+
+                    // Store A AND X. No flags.
+                    write(addr, (REG_ACC and REG_X).toShort())
+                }
+
+                62 -> {
+                    // *******
+                    // * LAX *  (unofficial)
+                    // *******
+
+                    // Load A and X together.
+                    REG_ACC = load(addr)
+                    REG_X = REG_ACC
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                    cycleCount += cycleAdd
+                }
+
+                63 -> {
+                    // *******
+                    // * DCP *  (unofficial)
+                    // *******
+
+                    // DEC memory, then CMP it.
+                    temp = (load(addr) - 1) and 0xFF
+                    write(addr, temp.toShort())
+                    temp = REG_ACC - temp
+                    F_CARRY = if (temp >= 0) 1 else 0
+                    F_SIGN = (temp shr 7) and 1
+                    F_ZERO = temp and 0xFF
+                }
+
+                64 -> {
+                    // *******
+                    // * ISC *  (unofficial)
+                    // *******
+
+                    // INC memory, then SBC it.
+                    add = (load(addr) + 1) and 0xFF
+                    write(addr, add.toShort())
+                    add = add xor 0xFF
+                    temp = REG_ACC + add + F_CARRY
+                    F_OVERFLOW = if ((REG_ACC xor add) and 0x80 == 0 && (REG_ACC xor temp) and 0x80 != 0) 1 else 0
+                    F_CARRY = if (temp > 255) 1 else 0
+                    F_SIGN = (temp shr 7) and 1
+                    REG_ACC = temp and 0xFF
+                    F_ZERO = REG_ACC
+                }
+
+                65 -> {
+                    // *******
+                    // * ANC *  (unofficial)
+                    // *******
+
+                    // AND, with the sign copied into carry.
+                    REG_ACC = REG_ACC and load(addr)
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                    F_CARRY = F_SIGN
+                }
+
+                66 -> {
+                    // *******
+                    // * ALR *  (unofficial)
+                    // *******
+
+                    // AND, then LSR A.
+                    temp = REG_ACC and load(addr)
+                    F_CARRY = temp and 1
+                    REG_ACC = temp shr 1
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                }
+
+                67 -> {
+                    // *******
+                    // * ARR *  (unofficial)
+                    // *******
+
+                    // AND, then ROR A, with carry and overflow from bits 6 and 5.
+                    REG_ACC = ((REG_ACC and load(addr)) shr 1) + (F_CARRY shl 7)
+                    F_SIGN = (REG_ACC shr 7) and 1
+                    F_ZERO = REG_ACC
+                    F_CARRY = (REG_ACC shr 6) and 1
+                    F_OVERFLOW = F_CARRY xor ((REG_ACC shr 5) and 1)
+                }
+
+                68 -> {
+                    // *******
+                    // * AXS *  (unofficial)
+                    // *******
+
+                    // X = (A AND X) - operand, without borrow.
+                    temp = (REG_ACC and REG_X) - load(addr)
+                    F_CARRY = if (temp >= 0) 1 else 0
+                    REG_X = temp and 0xFF
+                    F_SIGN = (REG_X shr 7) and 1
+                    F_ZERO = REG_X
+                }
+
                 else -> {
                     // *******
                     // * ??? *
@@ -1202,6 +1374,17 @@ class CPU(private val papuClockFrame: PAPUClockFrame, private val ppucycles: PPU
     private fun load(addr: Int): Int {
         return (if (addr < 0x2000) mem[addr and 0x7FF] else mmap.load(addr)).toInt()
     }
+
+    /**
+     * Extra cycles of a taken branch: one, or two when the target is on another page than
+     * the instruction after the branch. Both arguments trail the real counter by one.
+     */
+    private fun branchCycles(from: Int, to: Int): Int =
+        if (((from + 1) and 0xFF00) != ((to + 1) and 0xFF00)) 2 else 1
+
+    /** A pointer held in the zero page. One at `$FF` continues at `$00`, not at `$0100`. */
+    private fun loadPointer(addr: Int): Int =
+        mem[addr and 0xFF].toInt() or (mem[(addr + 1) and 0xFF].toInt() shl 8)
 
     private fun load16bit(addr: Int): Int {
         return if (addr < 0x1FFF)
