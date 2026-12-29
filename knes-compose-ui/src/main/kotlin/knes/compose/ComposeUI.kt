@@ -24,9 +24,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.IntSize
+import knes.controllers.InputMovie
+import knes.controllers.MovieFormatException
+import knes.controllers.MoviePlayer
 import knes.emulator.NES
+import java.io.File
+import java.io.IOException
 
-class ComposeUI(val nes: NES, val screenView: ComposeScreenView) {
+class ComposeUI(val nes: NES, val screenView: ComposeScreenView, private val movies: MoviePlayer? = null) {
+
+    private var romPath: String? = null
 
     fun startEmulator() {
         nes.startEmulation()
@@ -37,7 +44,32 @@ class ComposeUI(val nes: NES, val screenView: ComposeScreenView) {
     }
 
     fun loadRom(path: String): Boolean {
-        return nes.loadRom(path)
+        movies?.stop()
+        return nes.loadRom(path).also { romPath = if (it) path else null }
+    }
+
+    /**
+     * Powers the console on again with the loaded ROM and plays [file] on both pads.
+     *
+     * @return the movie, and whether it was made on the same dump of the game: true, false,
+     *   or null when the file does not say.
+     * @throws MovieFormatException if it cannot be played; the game is then left alone.
+     */
+    fun playMovie(file: File): Pair<InputMovie, Boolean?> {
+        val player = checkNotNull(movies) { "this interface was built without a movie player" }
+        val rom = romPath ?: throw MovieFormatException("Load a ROM first, then the movie")
+        val movie = try {
+            InputMovie.read(file)
+        } catch (e: MovieFormatException) {
+            throw e
+        } catch (e: IOException) {
+            throw MovieFormatException("${file.name} could not be read")
+        }
+        if (!loadRom(rom)) throw MovieFormatException("The ROM could not be loaded again")
+        player.play(movie) { nes.frameCount }
+        startEmulator()
+        val sameRom = movie.romChecksum?.let { it == InputMovie.checksumOf(File(rom).readBytes()) }
+        return movie to sameRom
     }
 
     @Composable

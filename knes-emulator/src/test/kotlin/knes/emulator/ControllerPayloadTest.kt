@@ -79,6 +79,17 @@ class ControllerPayloadTest : FunSpec({
         raw(nes) shouldBe raw(console())
     }
 
+    test("each strobe is announced once, before the buttons are read, even if port two is not") {
+        val seen = mutableListOf<String>()
+        val nes = console(second = object : InputHandler {
+            override fun getKeyState(padKey: Int): Short = 0x40.toShort().also { seen += "read" }
+            override fun strobed() { seen += "strobe" }
+        })
+        nes.readPort(0x4016)
+        nes.readPort(0x4017)
+        seen shouldBe listOf("strobe", "strobe") + List(8) { "read" }
+    }
+
     test("SLO shifts memory and ORs it into A") {
         val nes = console()
         nes.poke(0x01, 0x83)
