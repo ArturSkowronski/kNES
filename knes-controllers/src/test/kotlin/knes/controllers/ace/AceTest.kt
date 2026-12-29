@@ -92,8 +92,8 @@ class AceTest : FunSpec({
         val program = ByteArray(0x600) { it.toByte() }
         val movie = AceTape.of(program)
         movie.first(0) shouldBe 0x10 // Start
-        movie.first(AceTape.receiverReadyAt) shouldBe 0x4C
-        movie.second(AceTape.receiverReadyAt) shouldBe 0x81
+        movie.first(AceTape.ours.readyAt) shouldBe 0x4C
+        movie.second(AceTape.ours.readyAt) shouldBe 0x81
         val from = movie.length - program.size / 2
         List(0x300) { listOf(movie.first(from + it), movie.second(from + it)) }.flatten() shouldBe program.map { it.toInt() and 0xFF }
     }
@@ -113,16 +113,44 @@ class AceTest : FunSpec({
 
     fun file(bytes: ByteArray) = Files.createTempFile("tape", ".r08").toFile().apply { deleteOnExit(); writeBytes(bytes) }
 
-    test("somebody else's tape is cut where the receiver starts to listen, and put after our route") {
-        val ours = AceTape.of((ace("Mario Snake") as ProgramAce).program())
-        val from = AceTape.receiverReadyAt
-        // Another way to the glitch: 50 entries of something else.
-        val other = ByteArray(100) { 1 } + ByteArray(2 * (ours.length - from)) {
-            (if (it % 2 == 0) ours.first(from + it / 2) else ours.second(from + it / 2)).toByte()
+    /** A tape that gets to the glitch in another way, types [receiver] in and tells it [said]. */
+    fun tapeOf(receiver: AceTape.Receiver, said: ByteArray) = file(
+        ByteArray(100) { 1 } + receiver.typed.flatMap { (one, two) -> listOf(one.toByte(), two.toByte()) } + said
+    )
+
+    test("what is typed for a receiver leaves its code in the zero page") {
+        for (receiver in AceTape.receivers) withClue("the one at ${receiver.at}") {
+            val ram = IntArray(0x100)
+            receiver.typed.dropLast(1).forEach { (opcode, cell) ->
+                when (opcode) {
+                    0x8D -> ram[cell] = 0x06
+                    0x8E -> ram[cell] = 0xFF
+                    0x8C -> ram[cell] = 0x0E
+                    0x0E -> ram[cell] = ram[cell] shl 1 and 0xFF
+                    0x4E -> ram[cell] = ram[cell] shr 1
+                    0xCE -> ram[cell] = ram[cell] - 1 and 0xFF
+                    0xEE -> ram[cell] = ram[cell] + 1 and 0xFF
+                    else -> opcode shouldBe 0xCD
+                }
+            }
+            receiver.code.indices.map { ram[receiver.at + it] } shouldBe receiver.code
+            receiver.typed.last() shouldBe (0x4C to receiver.at)
+            receiver.typed.zipWithNext().filter { (a, b) ->
+                (a.first and b.first and 0x30) != 0 || (a.second and b.second and 0x30) != 0
+            } shouldBe emptyList()
         }
-        val movie = FileAce.read(file(other)).movie("")
-        movie.length shouldBe ours.length
-        (0 until movie.length).all { movie.first(it) == ours.first(it) && movie.second(it) == ours.second(it) } shouldBe true
+    }
+
+    test("somebody else's tape is cut where its receiver starts to listen, and put after our route") {
+        val said = ByteArray(600) { (it * 7).toByte() }
+        for (receiver in AceTape.receivers) withClue("the one at ${receiver.at}") {
+            val ace = FileAce.read(tapeOf(receiver, said))
+            ace.receiver.at shouldBe receiver.at
+            val movie = ace.movie("") { 0 }
+            movie.length shouldBe receiver.readyAt + 1 + 300
+            List(300) { listOf(movie.first(receiver.readyAt + 1 + it), movie.second(receiver.readyAt + 1 + it)) }
+                .flatten() shouldBe said.map { it.toInt() and 0xFF }
+        }
     }
 
     test("a tape with nothing for the receiver is refused") {
@@ -166,6 +194,16 @@ class AceTest : FunSpec({
                     tap(InputHandler.KEY_START)
                     b.frames(600)
                     b.screen().has("ANOTHER CASTLE!") shouldBe true
+                },
+                "Mario learns" to { b ->
+                    b.frames(600)
+                    b.ram(0x07F4) shouldBe 1
+                    // Nobody holds a pad, and still he is well on his way.
+                    (b.ram(0x6D) * 256 + b.ram(0x86) > 700) shouldBe true
+                    b.frames(1_000)
+                    // He died, took a note of it and started again.
+                    b.ram(0x07F4) shouldBe 2
+                    (0x0140..0x017F).any { b.ram(it) != 0x80 } shouldBe true
                 },
                 "World -1" to { b ->
                     b.frames(250)
@@ -228,6 +266,20 @@ class AceTest : FunSpec({
                 }).forEach { it.get(2, TimeUnit.MINUTES) }
             } finally {
                 pool.shutdownNow()
+            }
+        }
+
+        test("tapes for the other receivers get in as well") {
+            // LDA #$5A, STA $10, and stay there.
+            val program = byteArrayOf(0xA9.toByte(), 0x5A, 0x85.toByte(), 0x10, 0x4C, 0x04, 0x02).copyOf(0x100)
+            val pads = mapOf(0x40 to 1, 0x80 to 0) // which pad each of them listens to
+            for ((at, pad) in pads) withClue("the one at $at") {
+                val said = ByteArray(0x200) { if (it % 2 == pad) program[it / 2] else 0 }
+                val bench = Bench(SMB)
+                bench.launch(FileAce.read(tapeOf(AceTape.receivers.first { it.at == at }, said)))
+                bench.frames(2)
+                bench.ram(0x10) shouldBe 0x5A
+                bench.nes.programCounter shouldBe 0x0204
             }
         }
 

@@ -60,7 +60,7 @@ class AcePanelTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
-                Surface(Modifier.size(288.dp, 620.dp).testTag("panel")) {
+                Surface(Modifier.size(288.dp, 640.dp).testTag("panel")) {
                     AcePanel(runner, powerOn = { powered++; runner.stage = Stage.WAIT }, chooseTape = { file }, modifier = Modifier.fillMaxSize())
                 }
             }
@@ -136,7 +136,7 @@ class AcePanelTest {
         }
         show()
         at(Stage.READY)
-        rule.onNodeWithText("From a file").performScrollTo().performClick()
+        rule.onNodeWithText("From a file").performClick()
         rule.mainClock.advanceTimeBy(300)
         rule.onNodeWithTag("aceButton").assertIsNotEnabled()
         rule.onNodeWithTag("aceStage").assertTextEquals("Choose a tape first")
@@ -146,7 +146,9 @@ class AcePanelTest {
         rule.onNodeWithTag("aceTape").assertTextContains("is not a tape", substring = true)
         shot("file-refused")
         rule.onNodeWithTag("aceButton").assertIsNotEnabled()
-        val good = tape(byteArrayOf(0x4C, 0x81.toByte(), 0x60, 0x0E))
+        // Something typed into each of the receiver's 13 cells, the jump to it, and a word for it.
+        val typed = ByteArray(26) { (if (it % 2 == 0) 0x8D else 0x81 + it / 2).toByte() }
+        val good = tape(typed + byteArrayOf(0x4C, 0x81.toByte(), 0x60, 0x0E))
         choose(good)
         rule.onNodeWithTag("aceTape").assertTextEquals(good.name)
         shot("file")

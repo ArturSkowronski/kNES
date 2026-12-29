@@ -21,7 +21,7 @@ import knes.controllers.InputMovie
  * 1. The route plays through World 1-1 into 1-2 and overflows the game's picture buffer.
  *    From then on the game runs the bytes at `$06FC` once a frame, and that is where it
  *    keeps the two controllers: pad one is an opcode, pad two its operand.
- * 2. [receiver] types a 13-byte program that way, one instruction a frame. It takes one
+ * 2. A [Receiver] of 13 bytes is typed in that way, one instruction a frame. It takes one
  *    byte for each read of the pads, with no wait for the next frame.
  * 3. [loader] goes through that receiver, into the zero page. It fills `$0200-$07FF`,
  *    two bytes a read, and jumps to `$0201`.
@@ -45,6 +45,7 @@ object AceTape {
     private const val Y = 0x0E
     private const val INC = 0xEE
     private const val JMP = 0x4C
+    private const val START_AND_SELECT = 0x30
 
     /** CMP $000A, which does nothing we would notice. */
     private val IDLE = 0xCD to 0x0A
@@ -52,29 +53,40 @@ object AceTape {
     /** No buttons that matter: Start and Select are up, and as a receiver entry it writes over itself harmlessly. */
     private val GAP = 0xC0 to 0xC0
 
-    internal const val RECEIVER = 0x81
+    /** A little program that is typed in at [at], in the zero page, and takes over the pads there. */
+    internal class Receiver(val at: Int, end: Int, source: String) {
+        val code: List<Int> by lazy { assemble(source, at, end) }
+
+        /** One instruction a frame, and at the end the jump to it. */
+        val typed: List<Pair<Int, Int>> by lazy { type(code, at) }
+
+        /** The entry of our tape that jumps to it: by then all of it must be there. */
+        val readyAt: Int by lazy { glitchAt + typed.size - 1 }
+    }
+
     private const val ZERO_PAGE_PROGRAM = 0x8E
 
-    internal val receiverCode: List<Int> by lazy { assemble("receiver.asm", RECEIVER, ZERO_PAGE_PROGRAM) }
+    internal val ours = Receiver(0x81, ZERO_PAGE_PROGRAM, "receiver.asm")
 
-    /** The entry that jumps to the receiver: by then all of it must be there. */
-    internal val receiverReadyAt: Int by lazy { glitchAt + receiver().size - 1 }
+    /** Those that the tapes of December 2026 are made for. */
+    internal val receivers = listOf(ours, Receiver(0x40, 0x50, "receiver-40.asm"), Receiver(0x80, 0xA0, "receiver-80.asm"))
 
     /** @param more what [program] reads from the pads itself once it runs. */
     fun of(program: ByteArray, more: ByteArray = ByteArray(0)): InputMovie {
         require(program.size == PROGRAM_END - PROGRAM_START) { "a program is ${PROGRAM_END - PROGRAM_START} bytes" }
-        return routeThen(receiver() + loader(), program + more)
+        return routeThen(ours.typed + loader(), program + more)
     }
-
-    /** @param said two bytes for each time the receiver, and whatever it has loaded, reads the pads. */
-    internal fun ofReceived(said: ByteArray): InputMovie = routeThen(receiver(), said)
 
     /** The route, then [typed] and then [rest]. */
     internal fun routeThen(typed: List<Pair<Int, Int>>, rest: ByteArray = ByteArray(0)): InputMovie =
         InputMovie.r08(route + typed.flatMap { (one, two) -> listOf(one.toByte(), two.toByte()) } + rest)
 
-    /** Whether this is the entry after which the receiver listens. */
-    internal fun startsReceiver(one: Int, two: Int) = one == JMP && two == RECEIVER
+    /** Where [movie] jumps to [receiver] after typing it in, or null. */
+    internal fun jumpTo(receiver: Receiver, movie: InputMovie): Int? = (receiver.code.size until movie.length).firstOrNull { at ->
+        movie.first(at) == JMP && movie.second(at) == receiver.at &&
+            // Typed in the entries just before, in whatever order.
+            (at - receiver.code.size until at).count { movie.second(it) - receiver.at in receiver.code.indices } > receiver.code.size / 2
+    }
 
     internal fun resource(name: String) =
         checkNotNull(AceTape::class.java.getResource("/ace/$name")) { "ace/$name is missing" }
@@ -82,21 +94,23 @@ object AceTape {
     private fun assemble(name: String, origin: Int, end: Int) =
         Assembler().assemble(resource(name).readText(), origin, end).map { it.toInt() and 0xFF }
 
-    /** One instruction a frame, each of them storing or shifting towards a byte of the receiver. */
-    private fun receiver(): List<Pair<Int, Int>> {
-        val todo = receiverCode
-            .mapIndexed { i, byte -> RECEIVER + i to ArrayDeque(stepsTo(byte)) }.toMap()
+    /** One instruction a frame, each of them storing or shifting towards a byte of [code]. */
+    private fun type(code: List<Int>, at: Int): List<Pair<Int, Int>> {
+        val todo = code.mapIndexed { i, byte -> at + i to ArrayDeque(stepsTo(byte)) }.toMap()
         val out = mutableListOf(IDLE)
         while (todo.values.any { it.isNotEmpty() }) {
-            // INC's opcode has the Select bit, which the game drops when it is held for two frames.
             val cell = todo.keys.filter { todo.getValue(it).isNotEmpty() }
                 .sortedByDescending { todo.getValue(it).size }
-                .firstOrNull { !(out.last().first == INC && todo.getValue(it).first() == INC) }
+                .firstOrNull { !isDropped(out.last(), todo.getValue(it).first() to it) }
             out += if (cell == null) IDLE else todo.getValue(cell).removeFirst() to cell
         }
-        if (out.last().first == INC) out += IDLE
-        return out + (JMP to RECEIVER)
+        if (isDropped(out.last(), JMP to at)) out += IDLE
+        return out + (JMP to at)
     }
+
+    /** The game drops Start and Select, on either pad, when they are held over two reads. */
+    private fun isDropped(last: Pair<Int, Int>, next: Pair<Int, Int>) =
+        (last.first and next.first or (last.second and next.second)) and START_AND_SELECT != 0
 
     /** The fewest instructions that leave [target] in a cell: store a register, then shift and step it. */
     private fun stepsTo(target: Int): List<Int> {
@@ -118,11 +132,10 @@ object AceTape {
         val code = assemble("loader.asm", ZERO_PAGE_PROGRAM, 0x100).dropLastWhile { it == 0 }
         check(0 !in code) { "the receiver stops at a zero byte" }
         val out = mutableListOf<Pair<Int, Int>>()
-        var last = JMP to RECEIVER
+        var last = JMP to ours.at
         code.forEachIndexed { offset, byte ->
             val entry = byte to offset
-            // Start and Select held over two reads are dropped, on either pad.
-            if ((last.first and entry.first or (last.second and entry.second)) and 0x30 != 0) out += GAP
+            if (isDropped(last, entry)) out += GAP
             out += entry
             last = entry
         }
