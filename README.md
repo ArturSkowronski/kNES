@@ -71,12 +71,13 @@ Reset on the way are refused.
 
 ### Mario ACE
 
-With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of twelve
+With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of fourteen
 things the game was never meant to do. Three are from December 2026, when this was discovered: the
 57-second ending, Mario-GPT, a language model that answers in 2 KB of RAM, and a Mario who
 learns World 1-1 by himself in 300 bytes of code. The others are
 ours: World -1, worlds past the last one, swimming in the sky, Bowser in place of every
-enemy, your own text, a game of Snake. Pick one and press **Run it**
+enemy, your own text, and three other games: Snake, Pong, in which the second pad plays Luigi
+if there is one, and Minesweeper. Pick one and press **Run it**
 when it is green, which is while the title screen waits with one player selected. kNES then
 plays Mario to a glitch in World 1-2 where the game executes what the pads say, types the
 program in through both of them, and hands your own pads back. Nothing is patched: it is all

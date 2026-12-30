@@ -54,7 +54,7 @@ private val GREEN = Color(0xFF1B7F3B)
 private val AMBER = Color(0xFFB26A00)
 
 private val WIDTH = 320.dp
-private val HEIGHT = 700.dp
+private val HEIGHT = 764.dp
 
 /** Right of [main], or as far right as the screen goes. */
 internal fun beside(main: WindowState): WindowPosition {

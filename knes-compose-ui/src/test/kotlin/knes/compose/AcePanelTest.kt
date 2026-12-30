@@ -60,7 +60,7 @@ class AcePanelTest {
         rule.mainClock.autoAdvance = false
         rule.setContent {
             MaterialTheme {
-                Surface(Modifier.size(288.dp, 640.dp).testTag("panel")) {
+                Surface(Modifier.size(288.dp, 704.dp).testTag("panel")) {
                     AcePanel(runner, powerOn = { powered++; runner.stage = Stage.WAIT }, chooseTape = { file }, modifier = Modifier.fillMaxSize())
                 }
             }
