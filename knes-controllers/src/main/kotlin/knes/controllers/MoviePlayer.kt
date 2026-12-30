@@ -24,19 +24,30 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class MoviePlayer(private val ownOne: InputHandler, private val ownTwo: InputHandler) {
 
-    private class Run(val movie: InputMovie, val frame: () -> Long) {
+    private class Run(
+        val movie: InputMovie,
+        val frame: () -> Long,
+        var startWhen: (() -> Boolean)?,
+        val onEntry: (Int) -> Unit
+    ) {
         val start = frame()
 
         // Entry -1 is the time before the first strobe: both pads are there and untouched.
         @Volatile var at = -1
 
+        /** @return false when there is nothing left to play. */
         fun advance(): Boolean {
+            val condition = startWhen
+            if (condition != null) {
+                if (!condition()) return true
+                startWhen = null
+            }
             at = when (movie.clock) {
                 InputMovie.Clock.STROBE -> at + 1
                 // The strobe comes in the vertical blank that ends a frame here and begins one in FCEUX.
                 InputMovie.Clock.FRAME -> (frame() - start + 1).coerceAtMost(movie.length.toLong()).toInt()
             }
-            return at < movie.length
+            return (at < movie.length).also { if (it) onEntry(at) }
         }
 
         fun pressed(first: Boolean, padKey: Int): Boolean {
@@ -61,7 +72,19 @@ class MoviePlayer(private val ownOne: InputHandler, private val ownTwo: InputHan
      * [frame] is that console's frame counter.
      */
     fun play(movie: InputMovie, frame: () -> Long) {
-        run.set(Run(movie, frame))
+        run.set(Run(movie, frame, startWhen = null, onEntry = {}))
+    }
+
+    /**
+     * Starts [movie] on a console that is running already, on the first strobe at which
+     * [startWhen] holds. Until then both pads are there and nobody touches them.
+     *
+     * Both functions are called on the emulation thread, [onEntry] with each entry as the
+     * game is about to read it. Only for a movie that goes by strobes.
+     */
+    fun playWhen(movie: InputMovie, startWhen: () -> Boolean, onEntry: (Int) -> Unit = {}) {
+        require(movie.clock == InputMovie.Clock.STROBE) { "a movie by frames has to start at power-on" }
+        run.set(Run(movie, { 0 }, startWhen, onEntry))
     }
 
     fun stop() {
