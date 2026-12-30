@@ -1,0 +1,62 @@
+/* mario-ace-webmcp: what every page of it shares. One accent, square corners with a notch,
+   pixel letters for names and headings only. */
+
+@font-face { font-family: "Jersey 10"; src: url(brand/jersey-10.woff2) format("woff2"); font-display: swap; }
+@font-face { font-family: Geist; src: url(brand/geist.woff2) format("woff2"); font-weight: 100 900; font-display: swap; }
+
+:root {
+  color-scheme: dark;
+  --night: #13151d;
+  --panel: #1d202b;
+  --raised: #2b2f3e;
+  --edge: #434960;
+  --ink: #f2f0ea;
+  --dim: #abaebd;
+  --coin: #ffc23d;
+  --coin-lit: #ffd374;
+  --coin-shade: #b57a12;
+  --on-coin: #1c1608;
+  --pixel: "Jersey 10", ui-monospace, monospace;
+  --text: Geist, system-ui, sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  /* A rectangle with one dot missing from each corner. */
+  --notch: polygon(4px 0, calc(100% - 4px) 0, calc(100% - 4px) 4px, 100% 4px, 100% calc(100% - 4px), calc(100% - 4px) calc(100% - 4px), calc(100% - 4px) 100%, 4px 100%, 4px calc(100% - 4px), 0 calc(100% - 4px), 0 4px, 4px 4px);
+}
+
+[hidden] { display: none !important; }
+
+/* Outlines go inside, because the notch cuts off what is outside. */
+:is(button, .button, summary, textarea, input, select, a):focus-visible, .button:focus-within { outline: 2px solid var(--ink); outline-offset: -4px; }
+a:focus-visible { outline-offset: 3px; }
+
+button, .button {
+  display: inline-block;
+  position: relative;
+  box-sizing: border-box;
+  padding: 8px 14px;
+  border: 0;
+  clip-path: var(--notch);
+  background: var(--raised);
+  color: var(--ink);
+  font: 500 14px/1.4 var(--text);
+  text-align: center;
+  cursor: pointer;
+}
+:is(button, .button):hover { background: var(--edge); }
+:is(button, .button):active { transform: translateY(2px); }
+.button input[type=file] { position: absolute; inset: 0; opacity: 0; font-size: 0; cursor: pointer; }
+
+.primary {
+  padding: 11px 20px 14px;
+  background: var(--coin);
+  box-shadow: inset 0 -4px var(--coin-shade);
+  color: var(--on-coin);
+  font: 24px/1 var(--pixel);
+}
+.primary:hover { background: var(--coin-lit); }
+.primary:active { box-shadow: none; }
+.primary:focus-visible, .primary:focus-within { outline-color: var(--on-coin); }
+:is(button, .button):disabled { opacity: .45; cursor: default; transform: none; }
+
+/* "World 1-2" stays on one line. */
+.nb { white-space: nowrap; }

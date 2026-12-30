@@ -93,7 +93,11 @@ we know: that of [NICE PIPES](https://nice-pipes-rny88g.voyager.site/), of the r
 (`cut.r08`), or of raoneel's [smb_player](https://github.com/raoneel/smb_player). Only what comes after the glitch
 is taken from it, so it works even when its own route does not fit your dump of the game.
 
-Our programs are 6502 assembly in `knes-controllers/src/main/resources/ace`. The route to the
+The same menu is in [the browser version](knes-web/README.md), where **Run it** starts the game over
+and finds the title screen by itself. It also has an editor for programs of your own, and
+through WebMCP Claude Code can [write, run and play them there](knes-web/README.md#an-agent-at-the-pads).
+
+Our programs are 6502 assembly in `knes-ace/src/main/resources/ace`. The route to the
 glitch and the ending come from [ratnes](https://github.com/mikolalysenko/ratnes),
 Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), and the learning Mario from
 [paapa-kusi](https://github.com/paapa-kusi/smb1-ace-rl), all MIT.
@@ -103,6 +107,8 @@ Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), and the learni
 The project is organized into the following modules:
 
 - **knes-emulator**: Core emulator — CPU (6502), PPU, PAPU, memory, and mappers (NROM, MMC1, MMC5).
+- **knes-web**: the emulator compiled to JavaScript, as a site and an embeddable player ([docs](knes-web/README.md)).
+- **knes-ace**: Recorded input, and the programs that are typed into *Super Mario Bros.* with it. Needs only the core, so it runs in a browser too.
 - **knes-controllers**: Input handling — keyboard, gamepad (Switch Joy-Con, Xbox-style).
 - **knes-compose-ui**: Jetpack Compose Desktop UI (primary, recommended).
 - **knes-skiko-ui**: Skiko-based hardware-accelerated rendering UI.
@@ -155,6 +161,15 @@ This will launch the main application, which allows choosing between the differe
 # Skiko UI
 ./gradlew :knes-skiko-ui:run
 ```
+
+### In the browser
+
+```bash
+docker build -t knes-web . && docker run --rm -p 8080:8080 knes-web
+```
+
+Then open http://localhost:8080. Everything runs in the visitor's browser; the server only
+hands out files. Embedding, Fly.io and other hosts: [knes-web/README.md](knes-web/README.md).
 
 ### REST API Server
 

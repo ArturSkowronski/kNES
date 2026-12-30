@@ -1,0 +1,5 @@
+/* Only the player, filling whatever frame it was given. */
+html, body { height: 100%; margin: 0; background: #000; }
+.knes { height: 100%; }
+.ace { position: absolute; inset: 0; overflow-y: auto; }
+.ace .stage { min-height: 0; }

@@ -1,0 +1,8 @@
+{
+  "name": "mario-ace",
+  "description": "Write small NES games on the mario-ace-webmcp page, get them into Super Mario Bros. through its controllers, play them and fix them.",
+  "author": { "name": "Artur Skowroński", "url": "https://github.com/ArturSkowronski" },
+  "homepage": "https://mario-ace-webmcp.fly.dev/",
+  "repository": "https://github.com/ArturSkowronski/kNES",
+  "license": "GPL-3.0"
+}

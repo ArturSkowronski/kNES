@@ -44,9 +44,9 @@ class ChannelNoise(var audioContext: PAPUAudioContext?) : PAPUChannel {
     @JvmField
     var sampleValue: Int = 0
     @JvmField
-    var accValue: Long = 0
+    var accValue: Int = 0
     @JvmField
-    var accCount: Long = 1
+    var accCount: Int = 1
     @JvmField
     var tmp: Int = 0
 

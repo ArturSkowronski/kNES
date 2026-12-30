@@ -52,6 +52,17 @@ class ROM(private val showLoadProgress: Consumer<Int>, private val showErrorMsg:
             return
         }
 
+        load(b)
+    }
+
+    /** Reads an iNES image that is already in memory, one unsigned byte per element. */
+    fun load(b: ShortArray) {
+        if (b.size < 16) {
+            println("ROM: Too short to be an iNES file.")
+            valid = false
+            return
+        }
+
         header = b.copyOfRange(0, 16)
 
         val fcode = String(byteArrayOf(b[0].toByte(), b[1].toByte(), b[2].toByte(), b[3].toByte()))

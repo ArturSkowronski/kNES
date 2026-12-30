@@ -1,0 +1,43 @@
+/* The menu of ace.js, next to the player on the site and over its screen when embedded. */
+
+.ace {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  background: var(--panel);
+  color: var(--ink);
+  font: 14px/1.4 var(--text);
+}
+.ace p { flex: none; margin: 0; }
+
+.ace fieldset { display: contents; }
+.ace legend { padding: 0; font: 28px/1 var(--pixel); }
+
+.ace .menu { flex: 1 1 auto; min-height: 96px; overflow-y: auto; }
+.ace .menu label { display: block; position: relative; padding: 3px 10px; cursor: pointer; }
+.ace .menu input { position: absolute; opacity: 0; pointer-events: none; }
+.ace .menu label:hover { background: var(--raised); }
+.ace .menu label:has(:checked) { clip-path: var(--notch); background: var(--coin); color: var(--on-coin); font-weight: 600; }
+.ace .menu label:has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; }
+.ace fieldset:disabled .menu label { cursor: default; }
+.ace fieldset:disabled .menu label:not(:has(:checked)) { background: none; opacity: .45; }
+
+.ace .menu:has(+ .more:not([hidden])) { flex: 0 1 auto; }
+.ace .menu + .more { flex: none; }
+.ace fieldset:has(.more:not([hidden])) + .hurry { margin-top: auto; }
+
+.ace .summary { min-height: 2.8em; color: var(--dim); overflow-wrap: anywhere; }
+.ace .text { box-sizing: border-box; width: 100%; padding: 8px 10px; border: 0; background: var(--night); color: var(--ink); font: 14px/1.4 var(--mono); }
+.ace .hurry { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.ace .hurry input { margin: 0; accent-color: var(--coin); }
+.ace[data-stage=BUSY] .run { background: var(--raised); box-shadow: inset 0 -4px var(--night); color: var(--ink); }
+
+.ace progress { flex: none; width: 100%; height: 4px; border: 0; appearance: none; background: var(--raised); }
+.ace progress::-webkit-progress-bar { background: var(--raised); }
+.ace progress::-webkit-progress-value { background: var(--coin); }
+.ace progress::-moz-progress-bar { background: var(--coin); }
+.ace:not([data-stage=BUSY]) progress { visibility: hidden; }
+.ace .stage { min-height: 4.2em; }
+.ace .notice { color: var(--dim); font-size: 12px; }

@@ -1,0 +1,27 @@
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+:{$PORT:8080} {
+	root * /srv
+	encode zstd gzip
+
+	header {
+		# Who may put the emulator in a frame. Set FRAME_ANCESTORS to a list of origins
+		# ("https://example.com https://*.example.org") to allow only those.
+		# connect-src is open because ?rom= may point at any site.
+		Content-Security-Policy "default-src 'self'; connect-src *; img-src 'self' data:; frame-ancestors {$FRAME_ANCESTORS:*}"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		# File names do not change between versions, so browsers have to ask.
+		Cache-Control no-cache
+		-Server
+	}
+
+	respond /health 200
+	file_server {
+		precompressed gzip
+	}
+}

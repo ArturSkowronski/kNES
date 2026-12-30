@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "mario-ace": {
+      "command": "npx",
+      "args": [
+        "-y", "chrome-devtools-mcp@latest", "--isolated", "--categoryExperimentalWebmcp",
+        "--chromeArg=--enable-features=WebMCP", "--no-usage-statistics"
+      ]
+    }
+  }
+}

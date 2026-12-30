@@ -1,0 +1,12 @@
+{
+  "name": "knes",
+  "description": "What kNES, a NES emulator in Kotlin, has for Claude Code.",
+  "owner": { "name": "Artur Skowroński", "url": "https://github.com/ArturSkowronski" },
+  "plugins": [
+    {
+      "name": "mario-ace",
+      "source": "./plugins/mario-ace",
+      "description": "Write programs for the mario-ace-webmcp page and get them into Super Mario Bros. through its controllers."
+    }
+  ]
+}

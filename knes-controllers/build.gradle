@@ -25,6 +25,7 @@ repositories {
 
 dependencies {
     implementation project(':knes-emulator')
+    api project(':knes-ace')
     api "com.badlogicgames.gdx:gdx:1.14.0"
     api "com.badlogicgames.gdx:gdx-backend-lwjgl3:1.14.0"
     api "com.badlogicgames.gdx:gdx-platform:1.14.0:natives-desktop"

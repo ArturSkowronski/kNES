@@ -67,3 +67,10 @@ roms
 
 # isolated workspaces for parallel feature work
 .worktrees/
+
+# The two cartridges that are ours to give away. Git does not look inside an ignored
+# directory, so the directory comes back first and everything else in it goes again.
+!knes-web/src/main/webapp/roms/
+knes-web/src/main/webapp/roms/*
+!knes-web/src/main/webapp/roms/demo.nes
+!knes-web/src/main/webapp/roms/hack.nes

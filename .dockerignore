@@ -1,0 +1,13 @@
+# Only what the web emulator is built from. In particular never roms/.
+*
+!gradle
+!gradlew
+!gradle.properties
+!build.gradle
+!settings.gradle
+!knes-*/build.gradle
+!knes-emulator/src/main
+!knes-ace/src/main
+!knes-web/src/main
+!knes-web/Caddyfile
+!plugins/mario-ace/skills

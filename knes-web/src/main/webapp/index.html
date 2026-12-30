@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>mario-ace-webmcp: turn Mario into any game</title>
+  <meta name="description" content="Tell Claude what you want to play. Claude writes the game, and the original Super Mario Bros. runs it. Or break a small game by hand, without a ROM.">
+  <meta name="theme-color" content="#13151d">
+  <!-- Link previews need whole addresses. Change them if you host this elsewhere. -->
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://mario-ace-webmcp.fly.dev/">
+  <meta property="og:title" content="mario-ace-webmcp: turn Mario into any game">
+  <meta property="og:description" content="Tell Claude what you want to play. Claude writes the game, and the original Super Mario Bros. runs it. Or break a small game by hand, without a ROM.">
+  <meta property="og:image" content="https://mario-ace-webmcp.fly.dev/brand/card.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="mario-ace-webmcp. Turn Mario into any game.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="brand/icon.svg">
+  <link rel="stylesheet" href="brand.css">
+  <link rel="stylesheet" href="player.css">
+  <link rel="stylesheet" href="ace.css">
+  <link rel="stylesheet" href="site.css">
+  <script type="module" src="site.js"></script>
+</head>
+<body>
+  <header>
+    <a class="name" href="./"><img src="brand/icon.svg" alt="" width="36" height="36">mario-ace-webmcp</a>
+    <nav>
+      <a href="#play">Connect Claude</a>
+      <a href="#hack">Break a game</a>
+      <a href="exploit.html">How it works</a>
+      <a href="https://github.com/ArturSkowronski/kNES">Source</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div>
+        <h1>Turn Mario into any game</h1>
+        <p>Tell Claude what you want to play. Claude writes the game, and the original Super Mario Bros. runs it.</p>
+        <div class="row">
+          <a class="button primary" href="#play">Connect Claude</a>
+          <a class="button" href="#hack">Break a game by hand</a>
+        </div>
+        <p class="thanks">Thanks to Mikola Lysenko, Kan18, GTAce99 and the TASVideos community. <a href="#history">Read the history</a></p>
+      </div>
+      <figure class="film">
+        <video src="media/film.mp4" poster="media/film.jpg" width="512" height="480" muted loop playsinline aria-label="Recording: Mario breaks three bricks in World 1-2, the picture breaks, and the game becomes Snake, Pong and Minesweeper."></video>
+        <figcaption>Mario breaks three bricks. Then the same game is Snake. <a href="exploit.html">See how it works</a></figcaption>
+      </figure>
+    </section>
+
+    <section id="demo">
+      <h2>You ask. Claude writes. Mario does it.</h2>
+      <div class="windows">
+        <div class="window">
+          <h3>Claude Code <span class="speed"></span></h3>
+          <div class="log" tabindex="0" role="log" aria-live="off" aria-label="What Claude did"></div>
+        </div>
+        <figure class="window">
+          <h3>Super Mario Bros.</h3>
+          <video src="media/thanks.mp4" poster="media/thanks.jpg" width="512" height="480" muted playsinline aria-label="Recording: Mario builds the Visdom logo from blocks and says THANK YOU VISDOM!"></video>
+        </figure>
+      </div>
+      <div class="row">
+        <button class="replay" type="button">Play again</button>
+        <button class="code-of" type="button">Read the code that Claude wrote</button>
+        <p class="aside facts"></p>
+      </div>
+    </section>
+
+    <section id="play">
+      <h2>Now you</h2>
+      <div class="play">
+        <div class="knes"></div>
+        <div class="side">
+          <div id="agent">
+            <h2>Make your own game</h2>
+            <ol class="steps">
+              <li class="rom-step">
+                <h3>Open your ROM</h3>
+                <p class="rom-says">When you open it, the instruction for Claude opens here.</p>
+              </li>
+              <li>
+                <h3>Connect Claude</h3>
+                <div class="later">
+                  <p>Open a terminal in the folder that has <b class="file"></b>. Run this one time:</p>
+                  <pre class="line"></pre>
+                  <button type="button" data-copy="line">Copy</button>
+                </div>
+              </li>
+              <li>
+                <h3>Say what you want to play</h3>
+                <div class="later">
+                  <div class="ideas" role="group" aria-label="Ideas"></div>
+                  <textarea class="idea" rows="2" maxlength="300" aria-label="Your game"></textarea>
+                  <pre class="ask"></pre>
+                  <button class="primary" type="button" data-copy="ask">Copy for Claude</button>
+                </div>
+              </li>
+              <li>
+                <h3>Play it</h3>
+                <p class="later">Claude tests the game and gives it to you in its Chrome window. Press Play there. If you want a change, tell Claude.</p>
+              </li>
+            </ol>
+            <button class="show-now" type="button">Show the instruction now</button>
+            <div class="extras">
+              <details class="offer later">
+                <summary>First time? Install three programs</summary>
+                <p><a href="https://code.claude.com/docs/en/setup">Claude Code</a>, <a href="https://nodejs.org/">Node.js</a> 22.12 or
+                  later, and <a href="https://www.google.com/chrome/">Chrome</a> 150 or later. You also need a Claude account.</p>
+              </details>
+              <details class="offer later">
+                <summary>If it does not work</summary>
+                <p>Run <code>claude mcp list</code> in the folder. It must show that <code>mario-ace</code> is connected.</p>
+                <p>If Claude finds no tools on the page, update Chrome. WebMCP is an experiment and needs version 150.</p>
+                <p>Claude can only open files that are in the folder. Start Claude in the folder that has your ROM.</p>
+              </details>
+              <details class="offer tools-offer">
+                <summary>What Claude can do on this page</summary>
+                <ul class="agent-tools"></ul>
+                <p class="aside is-open">Your browser lets agents use these tools now.</p>
+                <p class="aside">The page gives these tools to Claude through <a href="https://github.com/webmachinelearning/webmcp">WebMCP</a>.
+                  Claude also gets <a href="guide/mario-ace.md">a guide</a> to the console and its limits. Claude uses its own Chrome
+                  window. It cannot see your tabs or your accounts.</p>
+              </details>
+            </div>
+          </div>
+          <div id="hack" hidden></div>
+          <button class="swap" type="button"></button>
+        </div>
+        <dl class="keys">
+          <div><dt>Arrows</dt><dd>Move</dd></div>
+          <div><dt>Z</dt><dd>A</dd></div>
+          <div><dt>X</dt><dd>B</dd></div>
+          <div><dt>Enter</dt><dd>Start</dd></div>
+          <div><dt>Space</dt><dd>Select</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section id="programs" hidden>
+      <h2>Games that are ready</h2>
+      <p class="lead">Mario goes to <span class="nb">World 1-2</span>, breaks the bricks, and the game that you choose starts.</p>
+      <form id="ace"></form>
+      <button class="share" type="button">Copy a link to this program</button>
+    </section>
+
+    <section id="what">
+      <div class="telling">
+        <h2>What is ACE?</h2>
+        <p><strong>ACE means arbitrary code execution. A program runs instructions that its authors did not write.</strong></p>
+        <p>Attackers use ACE to take control of computers. Here it puts new games into an old one.</p>
+        <p>The console reads the buttons of a controller as a number. An instruction is also a number. The bug makes the
+          console run the buttons as instructions.</p>
+        <h3>What can you do with it?</h3>
+        <ul>
+          <li>Play your own game inside Super Mario Bros.</li>
+          <li>Finish Super Mario Bros. in 57 seconds.</li>
+          <li>Learn how a software attack works, without risk.</li>
+        </ul>
+      </div>
+      <div class="trying">
+        <h3>Press the buttons. See the instruction.</h3>
+        <div id="toy"></div>
+      </div>
+    </section>
+
+    <section id="code">
+      <h2>Write a program yourself</h2>
+      <p>You write it in 6502 assembly, the language of the console. You can use 1,536 bytes. You do not need a ROM to
+        write, only to run.</p>
+      <details class="editor">
+        <summary class="button">Open the editor</summary>
+      <div class="desk">
+        <div>
+          <textarea spellcheck="false" autocapitalize="off" autocomplete="off" wrap="off" aria-label="Your program" aria-describedby="says"></textarea>
+          <figure class="map">
+            <canvas aria-hidden="true"></canvas>
+            <figcaption><b></b>. Each square is one byte, from <code>$0200</code> to <code>$07FF</code>.</figcaption>
+          </figure>
+        </div>
+        <div class="tools">
+          <label>Start from<select></select></label>
+          <p class="says" id="says" role="status"></p>
+          <button class="run-code primary" type="button">Run this code</button>
+          <button class="share" type="button">Copy a link with this code</button>
+          <p class="aside">The link contains the full program. No server gets it. Your draft stays in this browser.</p>
+          <div class="includes"><h3>Files that you can include</h3></div>
+        </div>
+      </div>
+      </details>
+    </section>
+
+    <section class="questions">
+      <h2>Questions</h2>
+      <div>
+        <h3>Is it safe for my computer?</h3>
+        <p>Yes. The code runs in an emulated console on this page. It cannot reach your computer.</p>
+        <h3>Do you change the game?</h3>
+        <p>No. The game gets only button presses.</p>
+        <h3>Can I do this by hand?</h3>
+        <p>In Super Mario Bros., no. Each press must occur in an exact frame. In <a href="#hack">our small game</a>, yes.</p>
+        <h3>Does it work on a real console?</h3>
+        <p>We did not test it. <a href="https://www.youtube.com/watch?v=Vf9L45ai1jU">Alyosha</a> and
+          <a href="https://x.com/GameLiveJP/status/2136812797719916593">GameLiveJP</a> report that they finished the game from
+          <span class="nb">World 1-2</span> on real consoles.</p>
+      </div>
+      <div class="rom">
+        <h3>Where do I get the ROM?</h3>
+        <p><strong>You must use your own, legally obtained ROM of Super Mario Bros.</strong> This site does not contain it. We
+          do not link to it or send it.</p>
+        <p>Check the law in your country before you copy a cartridge that you own.</p>
+        <p>Your browser opens the file. The file is not uploaded.</p>
+      </div>
+    </section>
+
+    <section id="history">
+      <h2>How we got here</h2>
+      <ol class="years">
+        <li><time>1985</time><p>Nintendo releases Super Mario Bros. One list in the game has no limit check.</p></li>
+        <li><time>May 2023</time><p>Players already know that the list can overflow
+          (<a href="https://negative-seven.github.io/smb1explained/">−7 explains it</a>). GTAce99 uses it to
+          <a href="https://www.youtube.com/watch?v=hbsQa3YXRLk">crash the game in 46.9 seconds</a>.</p></li>
+        <li><time>2024 to 2026</time><p>Other players run code in the game in different ways. OnehundredthCoin
+          <a href="https://tasvideos.org/6012M">changes cartridges while the console is on</a>. Later, five players use
+          <a href="https://tasvideos.org/7167M">another bug in the Famicom Disk System version</a>.</p></li>
+        <li><time>25 December 2026</time><p>Mikola Lysenko releases a run that uses only button presses. It breaks three bricks in
+          <span class="nb">World 1-2</span> and finishes the game in 56.8 seconds. Kan18
+          <a href="https://github.com/Kan18/smb1/blob/main/docs/memory-corruption.md">documented the first step</a> separately.
+          Lysenko writes that it is not known who was first.</p></li>
+        <li><time>29 December 2026</time><p>We try the run in our emulator, kNES. It needs instructions that kNES does not have. We
+          add them, and the run works. Then we replace its ending with a program of 13 bytes. This program can read any
+          other program.</p></li>
+        <li><time>30 December 2026</time><p>We make Snake, Pong and Minesweeper. Then we make this page, so that you and Claude can
+          make more. We also make a small game with the same type of bug, so that you can break it by hand.</p></li>
+      </ol>
+      <p class="after">Lysenko <a href="https://0fps.net/2026/12/30/finding-code-execution-in-world-1-2-of-super-mario-bros/">writes</a>
+        that the run “has enabled a bunch of weird people to vibe code tacky ACE demos that I take no responsibility for”. This
+        page is one of them.</p>
+    </section>
+
+    <section class="built">
+      <div class="on-knes">
+        <h2>Built on kNES</h2>
+        <p>This page uses <a href="https://github.com/ArturSkowronski/kNES">kNES</a>, a NES emulator written in Kotlin. It is open source
+          (GPL-3.0). It started as a fork of vNES by Brian F. R.</p>
+        <details>
+          <summary>Put the player on your page</summary>
+          <textarea id="snippet" rows="4" readonly spellcheck="false" aria-label="Embed code"></textarea>
+          <button id="copy" type="button">Copy</button>
+        </details>
+      </div>
+      <div class="with-visdom">
+        <h2>Built with Visdom</h2>
+        <a href="https://visdom.virtuslab.com/"><img src="brand/visdom.svg" alt="Visdom" width="218" height="100"></a>
+        <p>Visdom is a VirtusLab platform for software delivery with AI. <a href="https://visdom.virtuslab.com/">Visit Visdom</a></p>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div>
+      <h2>Not a Nintendo product</h2>
+      <p>mario-ace-webmcp is an unofficial fan project. It is not affiliated with, endorsed, sponsored or
+        approved by Nintendo.</p>
+      <p>Super Mario Bros. and its characters, graphics, music and code are © Nintendo. Nintendo, Super Mario Bros.,
+        Mario and Nintendo Entertainment System are trademarks of Nintendo. No copy of the game is hosted or distributed here. The recordings on this page show the effects of the exploit.</p>
+    </div>
+    <div>
+      <h2>Thanks to</h2>
+      <p>Recorded route and 57-second ending: <a href="https://github.com/mikolalysenko/ratnes">Mikola Lysenko</a>
+        (<a href="licenses/route.txt">MIT</a>). The <a href="https://tasvideos.org/">TASVideos</a> community found the bugs
+        and the methods.
+        Mario-GPT: <a href="https://github.com/logitsml/mario-gpt">logitsml</a> (<a href="licenses/mario-gpt.txt">MIT</a>).
+        Mario learns: <a href="https://github.com/paapa-kusi/smb1-ace-rl">paapa-kusi</a> (<a href="licenses/learn.txt">MIT</a>).</p>
+      <p>Claude is a trademark of Anthropic, which has no part in this project.</p>
+      <p>Letters: <a href="licenses/jersey-10.txt">Jersey 10</a> and <a href="licenses/geist.txt">Geist</a>, both OFL.</p>
+    </div>
+  </footer>
+</body>
+</html>

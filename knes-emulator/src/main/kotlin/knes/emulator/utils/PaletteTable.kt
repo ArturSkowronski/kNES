@@ -29,7 +29,6 @@ You should have received a copy of the GNU General Public License along with
 this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import java.awt.Color
 import java.io.BufferedReader
 import java.io.InputStreamReader
 
@@ -175,7 +174,7 @@ class PaletteTable {
 
     fun RGBtoHSL(r: Int, g: Int, b: Int): Int {
         val hsbvals = FloatArray(3)
-        Color.RGBtoHSB(b, g, r, hsbvals)
+        Hsb.fromRgb(b, g, r, hsbvals)
         hsbvals[0] -= Math.floor(hsbvals[0].toDouble()).toFloat()
 
         var ret = 0
@@ -191,14 +190,14 @@ class PaletteTable {
     }
 
     fun HSLtoRGB(h: Int, s: Int, l: Int): Int {
-        return Color.HSBtoRGB(h / 255.0f, s / 255.0f, l / 255.0f)
+        return Hsb.toRgb(h / 255.0f, s / 255.0f, l / 255.0f)
     }
 
     fun HSLtoRGB(hsl: Int): Int {
         val h = ((hsl shr 16) and 0xFF) / 255.0f
         val s = ((hsl shr 8) and 0xFF) / 255.0f
         val l = (hsl and 0xFF) / 255.0f
-        return Color.HSBtoRGB(h, s, l)
+        return Hsb.toRgb(h, s, l)
     }
 
     fun getHue(hsl: Int): Int {

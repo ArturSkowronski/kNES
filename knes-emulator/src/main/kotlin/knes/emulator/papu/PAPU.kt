@@ -49,7 +49,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     override lateinit var irqRequester: CPUIIrqRequester
     private var registry: ChannelRegistry? = null
 
-    override var line: SourceDataLine? = null
+    override var line: AudioLine? = null
     var square1: ChannelSquare? = null
     var square2: ChannelSquare? = null
     var triangle: ChannelTriangle? = null
@@ -196,7 +196,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     init {
         cpuMem = nes.cpuMemory
 
-        setSampleRate(nes, sampleRate, false)
+        resetSampleTimer()
         sampleBuffer = ByteArray(bufferSize * (if (stereo) 4 else 2))
         ismpbuffer = IntArray(bufferSize * (if (stereo) 2 else 1))
         this.bufferPos = 0
@@ -243,7 +243,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
 
     @Synchronized
     fun start() {
-        if (line != null && line!!.isActive()) {
+        if (line?.isPlaying == true) {
             //System.out.println("* Already running.");
             return
         }
@@ -263,9 +263,10 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
         val info = DataLine.Info(SourceDataLine::class.java, audioFormat, sampleRate)
 
         try {
-            line = AudioSystem.getLine(info) as SourceDataLine?
-            line!!.open(audioFormat)
-            line!!.start()
+            val device = AudioSystem.getLine(info) as SourceDataLine
+            line = JavaSoundLine(device)
+            device.open(audioFormat)
+            device.start()
         } catch (e: Exception) {
             //System.out.println("Couldn't get sound lines.");
         }
@@ -442,8 +443,8 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
             // Do all cycles at once:
 
             noise!!.progTimerCount -= acc_c
-            noise!!.accCount += acc_c.toLong()
-            noise!!.accValue += acc_c.toLong() * noise!!.sampleValue
+            noise!!.accCount += acc_c
+            noise!!.accValue += acc_c * noise!!.sampleValue
         } else {
             // Slow-step:
 
@@ -474,7 +475,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
                     noise!!.progTimerCount += noise!!.progTimerMax
                 }
 
-                noise!!.accValue += noise!!.sampleValue.toLong()
+                noise!!.accValue += noise!!.sampleValue
                 noise!!.accCount++
             }
         }
@@ -608,8 +609,8 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
             smpDmc = dmc!!.sample shl 4
         }
 
-        smpNoise = ((noise!!.accValue shl 4) / noise!!.accCount).toInt()
-        noise!!.accValue = (smpNoise shr 4).toLong()
+        smpNoise = (noise!!.accValue shl 4) / noise!!.accCount
+        noise!!.accValue = smpNoise shr 4
         noise!!.accCount = 1
 
         if (stereo) {
@@ -701,7 +702,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
             return
         }
         this.bufferPos -= (this.bufferPos % (if (stereo) 4 else 2))
-        line!!.write(sampleBuffer, 0, this.bufferPos)
+        line!!.write(sampleBuffer, this.bufferPos)
 
         this.bufferPos = 0
     }
@@ -712,7 +713,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
             return
         }
 
-        if (line != null && line!!.isOpen() && line!!.isActive()) {
+        if (line!!.isPlaying) {
             line!!.close()
         }
 
@@ -721,7 +722,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     }
 
     fun reset(nes: NES) {
-        setSampleRate(nes, sampleRate, false)
+        resetSampleTimer()
         updateChannelEnable(0)
         masterFrameCounter = 0
         derivedFrameCounter = 0
@@ -783,14 +784,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     }
 
     @Synchronized
-    private fun setSampleRate(nes: NES, rate: Int, restart: Boolean) {
-        val cpuRunning = nes.isRunning
-
-        if (cpuRunning) {
-            nes.stopEmulation()
-        }
-
-        sampleRate = rate
+    private fun resetSampleTimer() {
         sampleTimerMax = ((1024.0 * Globals.CPU_FREQ_NTSC * config.preferredFrameRate) /
                 (sampleRate * 60.0)).toInt()
 
@@ -798,15 +792,6 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
 
         sampleTimer = 0
         this.bufferPos = 0
-
-        if (restart) {
-            stop()
-            start()
-        }
-
-        if (cpuRunning) {
-            nes.startEmulation()
-        }
     }
 
     val papuBufferSize: Int
@@ -845,7 +830,7 @@ class PAPU(private val nes: NES) : PAPU_Applet_Functionality, PAPUAudioContext, 
     }
 
     val isRunning: Boolean
-        get() = (line != null && line!!.isActive())
+        get() = (line != null && line!!.isPlaying)
 
     override fun getMillisToAvailableAbove(target_avail: Int): Int {
         var time: Double

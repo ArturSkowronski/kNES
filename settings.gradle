@@ -14,6 +14,7 @@ include 'knes-emulator'
 include 'knes-applet-ui'
 include 'knes-skiko-ui'
 include 'knes-terminal-ui'
+include 'knes-ace'
 include 'knes-controllers'
 
 /*
@@ -36,3 +37,4 @@ include 'knes-mcp'
 include 'knes-emulator-session'
 include 'knes-agent-tools'
 include 'knes-agent'
+include 'knes-web'

@@ -1,0 +1,91 @@
+/* The player itself, shared by the site and the embedded version. */
+
+.knes {
+  display: grid;
+  grid-template: "screen screen" minmax(0, 1fr) "dpad pad" auto "bar bar" auto / 1fr 1fr;
+  background: #000;
+  color: var(--ink);
+  font: 14px/1.4 var(--text);
+}
+
+.knes .screen { grid-area: screen; position: relative; min-height: 0; }
+.knes canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  image-rendering: pixelated;
+  outline: none;
+}
+/* What an agent looked up, over the game. */
+.knes canvas ~ canvas { position: absolute; inset: 0; background: #000; image-rendering: auto; }
+
+.knes .start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 20px;
+  padding: 16px;
+  background: rgb(19 21 29 / 72%);
+  text-align: center;
+}
+.knes .bring p { max-width: 36ch; margin: 16px auto 0; text-wrap: pretty; }
+.knes .bring + button { background: none; color: var(--dim); text-decoration: underline; text-underline-offset: 3px; }
+.knes .bring + button:hover { color: var(--ink); }
+.knes .bring + button.primary { background: var(--coin); color: var(--on-coin); text-decoration: none; }
+.knes .start > button:disabled { visibility: hidden; }
+
+.knes .message {
+  position: absolute;
+  inset: auto 0 0;
+  margin: 0;
+  padding: 8px 12px;
+  background: rgb(0 0 0 / 80%);
+  text-align: center;
+  pointer-events: none;
+}
+
+.knes .bar { grid-area: bar; display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; background: var(--panel); }
+.knes .bar a { margin-left: auto; align-self: center; color: var(--dim); }
+
+.knes .holder { display: none; align-self: center; margin-left: 8px; color: var(--coin); }
+.knes.held .holder { display: inline; }
+
+/* On-screen controls, only where fingers are the way in. */
+.knes .dpad, .knes .pad { display: none; touch-action: none; user-select: none; -webkit-user-select: none; }
+
+@media (pointer: coarse) {
+  .knes .dpad {
+    grid-area: dpad;
+    display: block;
+    position: relative;
+    width: 132px;
+    height: 132px;
+    margin: 12px;
+    clip-path: var(--notch);
+    background: var(--panel);
+  }
+  .knes .dpad i { position: absolute; inset: 12px 48px; background: var(--edge); pointer-events: none; }
+  .knes .dpad i + i { inset: 48px 12px; }
+
+  .knes .pad {
+    grid-area: pad;
+    display: grid;
+    grid-template-columns: 60px 60px;
+    gap: 12px;
+    place-content: center;
+    justify-self: end;
+    margin: 12px;
+  }
+  .knes .pad > * { display: grid; place-items: center; clip-path: var(--notch); background: var(--raised); font-weight: 600; }
+  .knes .pad span { height: 30px; font-size: 12px; }
+  .knes .pad b { height: 60px; background: var(--coin); color: var(--on-coin); font: 28px var(--pixel); }
+}
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .knes { grid-template: "dpad screen pad" minmax(0, 1fr) "bar bar bar" auto / auto minmax(0, 1fr) auto; }
+  .knes .dpad, .knes .pad { align-self: center; }
+}

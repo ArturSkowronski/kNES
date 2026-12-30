@@ -13,7 +13,7 @@
 
 package knes.emulator.ui
 
-import javax.sound.sampled.SourceDataLine
+import knes.emulator.papu.AudioLine
 
 /**
  * Interface for providing access to the PAPU (Programmable Audio Processing Unit) of the NES.
@@ -26,7 +26,7 @@ interface PAPU_Applet_Functionality {
      * @return The PAPU instance
      */
     val bufferIndex: Int
-    val line: SourceDataLine?
+    val line: AudioLine?
     fun getMillisToAvailableAbove(target_avail: Int): Int
     fun writeBuffer()
 }

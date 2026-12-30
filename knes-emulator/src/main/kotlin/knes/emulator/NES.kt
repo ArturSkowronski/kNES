@@ -435,16 +435,29 @@ class NES @JvmOverloads constructor(
         if (isRunning) {
             stopEmulation()
         }
+        return insert { it.load(file) }
+    }
 
+    /**
+     * Loads an iNES image that is already in memory, for a host that steps the console
+     * itself. Unlike the overload above it does not stop a free-running console, so that
+     * a host without threads, such as a browser, never has to link the code that does.
+     */
+    fun loadRom(image: ByteArray): Boolean {
+        check(!isRunning) { "stop the emulation before changing the cartridge" }
+        return insert { it.load(ShortArray(image.size) { i -> (image[i].toInt() and 0xFF).toShort() }) }
+    }
+
+    private fun insert(read: (ROM) -> Unit): Boolean {
         val rom = ROM(
             Consumer { percentComplete: Int? -> host.sendDebugMessage("Load Progress" + (percentComplete ?: 0)) },
             Consumer { message: String? -> host.sendErrorMsg(message!!) }
         )
 
-        rom.load(file)
+        read(rom)
 
         if (rom.isValid()) {
-            reset()
+            resetHardware()
             val mapperProducer = MapperProducer(Consumer { message: String? -> host.sendErrorMsg(message!!) })
             val memoryMapper = mapperProducer.produce(this, rom as ROMData)
 
@@ -472,6 +485,17 @@ class NES @JvmOverloads constructor(
     }
 
     fun reset() {
+        val continueEmulation = isRunning
+        if (continueEmulation) {
+            stopEmulation()
+        }
+        resetHardware()
+        if (continueEmulation) {
+            startEmulation()
+        }
+    }
+
+    private fun resetHardware() {
         memoryMapper?.reset()
         cpuMemory.reset()
         ppuMemory.reset()

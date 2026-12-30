@@ -1,0 +1,30 @@
+# fly launch --copy-config --name mario-ace-webmcp    the first time
+# fly deploy                                                after that
+
+app = "mario-ace-webmcp"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  # FRAME_ANCESTORS = "https://example.com"   # who may embed it; everybody when unset
+
+[http_service]
+  internal_port = 8080
+  force_https = true # browsers give sound only to secure pages
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+
+  [[http_service.checks]]
+    path = "/health"
+    method = "GET"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

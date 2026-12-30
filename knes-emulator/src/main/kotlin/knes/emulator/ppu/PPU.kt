@@ -17,12 +17,12 @@ import knes.emulator.Memory
 import knes.emulator.Tile
 import knes.emulator.cpu.CPU
 import knes.emulator.mappers.MemoryMapper
+import knes.emulator.papu.AudioLine
 import knes.emulator.papu.PAPU
 import knes.emulator.utils.Globals
 import knes.emulator.utils.NameTable
 import knes.emulator.utils.PaletteTable
 import java.util.*
-import javax.sound.sampled.SourceDataLine
 
 class PPU : PPUCycles {
     //    private var timer: HiResTimer? = null
@@ -33,7 +33,7 @@ class PPU : PPUCycles {
     private lateinit var cpu: CPU
     private lateinit var papu: PAPU
     private lateinit var cpuMem: Memory
-    private var sourceDataLine: SourceDataLine? = null
+    private var sourceDataLine: AudioLine? = null
     private lateinit var palTable: PaletteTable
 
     // Rendering Options:
@@ -196,10 +196,6 @@ class PPU : PPUCycles {
 
     private var cycles = 0
     private lateinit var config: knes.emulator.NesConfig
-
-    // Maps to store pixel color counts for debugging
-    private val currentFrameColorCounts: MutableMap<Int?, Int?> = HashMap<Int?, Int?>()
-    private val previousFrameColorCounts: MutableMap<Int?, Int?> = HashMap<Int?, Int?>()
 
     fun init(
         imageReadyHandler: (Boolean, IntArray) -> Unit,
@@ -471,15 +467,11 @@ class PPU : PPUCycles {
         if (papu.fastForward) {
             papu.bufferPos = 0
         } else if (config.enableSound && config.timeEmulation && tmp > 0) {
-            val min_avail = papu.line!!.getBufferSize() - 4 * tmp
+            val min_avail = papu.line!!.bufferSize - 4 * tmp
 
             var timeToSleep = papu.getMillisToAvailableAbove(min_avail)
             do {
-                try {
-                    Thread.sleep(timeToSleep.toLong())
-                } catch (_: InterruptedException) {
-                    // Ignore
-                }
+                papu.line!!.sleep(timeToSleep.toLong())
                 timeToSleep = papu.getMillisToAvailableAbove(min_avail)
             } while (timeToSleep > 0)
 
@@ -694,12 +686,6 @@ class PPU : PPUCycles {
     }
 
     fun endFrame() {
-        // Count colors in the buffer
-        currentFrameColorCounts.clear()
-        for (pixel in buffer) {
-            currentFrameColorCounts.put(pixel, currentFrameColorCounts.getOrDefault(pixel, 0)!! + 1)
-        }
-
         // Draw spr#0 hit coordinates:
         if (showSpr0Hit) {
             // Spr 0 position:
@@ -755,7 +741,7 @@ class PPU : PPUCycles {
 
         // Show sound buffer:
         if (showSoundBuffer && sourceDataLine != null) {
-            bufferSize = sourceDataLine!!.getBufferSize()
+            bufferSize = sourceDataLine!!.bufferSize
             available = sourceDataLine!!.available()
             scale = bufferSize / 256
 

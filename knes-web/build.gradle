@@ -1,0 +1,73 @@
+/*
+ *
+ *  * Copyright (C) 2025 Artur Skowroński
+ *  * This file is part of kNES, a fork of vNES (GPLv3) rewritten in Kotlin.
+ *  *
+ *  * vNES was originally developed by Brian F. R. (bfirsh) and released under the GPL-3.0 license.
+ *  * This project is a reimplementation and extension of that work.
+ *  *
+ *  * kNES is licensed under the GNU General Public License v3.0.
+ *  * See the LICENSE file for more details.
+ *
+ */
+
+import org.teavm.gradle.api.JSModuleType
+import org.teavm.gradle.api.OptimizationLevel
+
+plugins {
+    id 'java'
+    id 'org.jetbrains.kotlin.jvm'
+    id 'org.teavm' version '0.17.1'
+}
+
+apply from: "$rootDir/gradle/conventions/kotlin-module.gradle"
+
+dependencies {
+    implementation project(':knes-emulator')
+    implementation project(':knes-ace')
+    implementation teavm.libs.jso
+
+    testImplementation 'io.kotest:kotest-runner-junit5:6.1.4'
+    testImplementation 'io.kotest:kotest-assertions-core:6.1.4'
+}
+
+// The core is compiled from its JVM bytecode as it is. What a browser does not have
+// (threads, javax.sound) sits behind calls this module never makes.
+teavm.js {
+    mainClass = 'knes.web.WebEmulatorKt'
+    moduleType = JSModuleType.ES2015
+    optimization = OptimizationLevel.AGGRESSIVE
+    targetFileName = 'knes.js'
+    relativePathInOutputDir = ''
+}
+
+// Everything a web server has to serve, ready to be copied anywhere.
+def site = tasks.register('site', Sync) {
+    group = 'build'
+    description = 'Puts the web emulator together as a static site in build/site.'
+    from tasks.named('generateJavaScript')
+    from 'src/main/webapp'
+    // What an agent reads here is what the plugin for Claude Code has as skills.
+    from(rootProject.file('plugins/mario-ace/skills')) {
+        include '**/*.md'
+        eachFile { it.path = "guide/${it.name == 'SKILL.md' ? it.file.parentFile.name : it.file.name - '.md'}.md" }
+        includeEmptyDirs = false
+    }
+    // Other people's programs are in the JavaScript, so their licences go with it.
+    from(project(':knes-ace').file('src/main/resources/ace')) {
+        include '*.txt'
+        into 'licenses'
+    }
+    into layout.buildDirectory.dir('site')
+}
+
+tasks.named('assemble') {
+    dependsOn site
+}
+
+test {
+    useJUnitPlatform()
+    // DemoRomTest assembles our cartridges, or writes them.
+    inputs.files('src/main/demo', 'src/main/webapp/roms')
+    inputs.property('updateDemoRom', System.getenv('UPDATE_DEMO_ROM') != null)
+}

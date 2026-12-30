@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- The picture for link previews, 1200 by 630. How to make it again is in knes-web/README.md. -->
+<html lang="en">
+<meta charset="utf-8">
+<link rel="stylesheet" href="brand.css">
+<style>
+  body { box-sizing: border-box; width: 1200px; height: 630px; margin: 0; padding: 52px 64px; background: var(--night); color: var(--ink); overflow: hidden; }
+  .name { display: flex; align-items: center; gap: 22px; font: 76px/1 var(--pixel); }
+  h1 { margin: 40px 0 44px; max-width: 900px; font: 400 150px/.84 var(--pixel); }
+  canvas { display: block; width: 1071px; image-rendering: pixelated; }
+</style>
+<div class="name"><img src="brand/icon.svg" width="84" height="84" alt="">mario-ace-webmcp</div>
+<h1>Turn Mario into any game</h1>
+<div><canvas></canvas></div>
+<script type="module">
+  import * as knes from './knes.js'
+  const tape = new Uint8Array(knes.aceTape(11, '').buffer), glitch = knes.aceGlitchAt()
+  const width = 357, from = glitch - 100, canvas = document.querySelector('canvas'), context = canvas.getContext('2d')
+  canvas.width = width; canvas.height = 56
+  // The moment it happens: the end of Mario's part, and the program from there on.
+  for (let i = 0; i < 3 * width; i++) for (let row = 0; row < 16; row++) {
+    const at = from + i
+    if (!((tape[2 * at] << 8 | tape[2 * at + 1]) >> 15 - row & 1)) continue
+    context.fillStyle = at < glitch ? '#8f95b5' : '#ffc23d'
+    context.fillRect(i % width, Math.floor(i / width) * 20 + row, 1, 1)
+  }
+</script>
