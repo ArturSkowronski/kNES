@@ -35,18 +35,19 @@ import java.util.concurrent.TimeUnit
 
 private val SMB = File("../roms/smb.nes")
 
-/** A console with nobody at the first pad but [held], and no second pad. */
+/** A console with nobody at the pads but [held], and at the second one [heldToo]. */
 private class Bench(rom: File) {
     @Volatile var held = emptySet<Int>()
+    @Volatile var heldToo = emptySet<Int>()
 
     private val one = object : InputHandler {
         override fun getKeyState(padKey: Int): Short = if (padKey in held) 0x41 else 0x40
     }
-    private val none = object : InputHandler {
-        override fun getKeyState(padKey: Int): Short = 0x40
-        override val isConnected get() = false
+    private val two = object : InputHandler {
+        override fun getKeyState(padKey: Int): Short = if (padKey in heldToo) 0x41 else 0x40
+        override val isConnected get() = heldToo.isNotEmpty()
     }
-    val player = MoviePlayer(one, none)
+    val player = MoviePlayer(one, two)
     val nes = NES(object : NesHost {
         override fun sendErrorMsg(message: String) {}
         override fun sendDebugMessage(message: String) {}
@@ -176,12 +177,7 @@ class AceTest : FunSpec({
                     b.screen().has("YOUR QUEST IS OVER") shouldBe true
                 },
                 "Mario-GPT" to { b ->
-                    fun tap(key: Int) {
-                        b.held = setOf(key)
-                        b.frames(2)
-                        b.held = emptySet()
-                        b.frames(4)
-                    }
+                    fun tap(key: Int) = b.tap(key)
                     b.frames(30)
                     // PEACH on its keyboard: ABCDEFGHIJ over KLMNOPQRST, from A.
                     val right = InputHandler.KEY_RIGHT
@@ -249,7 +245,9 @@ class AceTest : FunSpec({
                     b.frames(20)
                     b.held = emptySet()
                     listOf(b.ram(0x19), b.ram(0x1B)) shouldBe listOf(0, 0)
-                }
+                },
+                "Mario Pong" to { b -> b.playsPong() },
+                "Mario Minesweeper" to { b -> b.sweepsMines() }
             )
             checks.keys shouldBe Ace.ALL.map { it.title }.toSet()
             val pool = Executors.newFixedThreadPool(4)
@@ -357,6 +355,100 @@ private fun Bench.meets(who: Int) {
     while (ram(0x0F) == 0 && left-- > 0) frames(1)
     frames(2)
     ram(0x16) shouldBe who
+}
+
+private fun Bench.tap(key: Int) {
+    held = setOf(key)
+    frames(2)
+    held = emptySet()
+    frames(4)
+}
+
+private fun Bench.playsPong() {
+    val mario = 0x11
+    val luigi = 0x12
+    val score = 0x13
+    val shell = 0x1B
+    val winner = 0x23
+
+    // A Mario who follows the shell loses no point, and it gets faster.
+    val pace = ram(0x21)
+    repeat(900) {
+        val way = ram(shell) - 8 - ram(mario)
+        held = if (way > 2) setOf(InputHandler.KEY_DOWN) else if (way < -2) setOf(InputHandler.KEY_UP) else emptySet()
+        frames(1)
+    }
+    held = emptySet()
+    ram(score + 1) shouldBe 0
+    (ram(0x21) > pace) shouldBe true
+
+    // The second pad takes Luigi over, and then he stays where he is put.
+    heldToo = setOf(InputHandler.KEY_DOWN)
+    frames(60)
+    heldToo = emptySet()
+    frames(100)
+    ram(luigi) shouldBe 176
+
+    // Somebody misses in the end, and somebody has to win.
+    var left = 6_000
+    while (ram(winner) == 0 && left-- > 0) frames(1)
+    frames(2)
+    val marioWon = ram(score) == 7
+    ram(if (marioWon) score else score + 1) shouldBe 7
+    screen().has(if (marioWon) "MARIO WINS!" else "LUIGI WINS!") shouldBe true
+    tap(InputHandler.KEY_START)
+    listOf(ram(winner), ram(score), ram(score + 1)) shouldBe listOf(0, 0, 0)
+}
+
+private fun Bench.sweepsMines() {
+    val board = 0x30
+    val inside = (0 until 192).filter { it / 16 in 1..10 && it % 16 in 1..14 }
+    fun isMine(square: Int) = ram(board + square) and 0x90 == 0x10
+    fun go(to: Int) {
+        var left = 30
+        while (ram(0x13) != to && left-- > 0) {
+            val at = ram(0x13)
+            tap(
+                when {
+                    at / 16 < to / 16 -> InputHandler.KEY_DOWN
+                    at / 16 > to / 16 -> InputHandler.KEY_UP
+                    at % 16 < to % 16 -> InputHandler.KEY_RIGHT
+                    else -> InputHandler.KEY_LEFT
+                }
+            )
+        }
+        ram(0x13) shouldBe to
+    }
+    fun open(square: Int) {
+        go(square)
+        tap(InputHandler.KEY_A)
+        frames(40)
+    }
+
+    open(0x57)
+    // No mine there or next to it, twenty elsewhere, and every square knows how many it touches.
+    ram(board + 0x57) shouldBe 0x20
+    inside.count(::isMine) shouldBe 20
+    for (square in inside) withClue("square $square") {
+        ram(board + square) and 0x0F shouldBe listOf(-17, -16, -15, -1, 1, 15, 16, 17).count { isMine(square + it) }
+    }
+
+    // A marked one does not go off.
+    val (first, second) = inside.filter(::isMine)
+    go(first)
+    tap(InputHandler.KEY_B)
+    ram(0x19) shouldBe 19
+    tap(InputHandler.KEY_A)
+    ram(0x1E) shouldBe 0
+    open(second)
+    screen().has("BOOM!") shouldBe true
+
+    tap(InputHandler.KEY_START)
+    frames(10)
+    open(0x57)
+    while (true) open(inside.firstOrNull { ram(board + it) and 0xF0 == 0 } ?: break)
+    screen().has("CLEAR!") shouldBe true
+    inside.filter(::isMine).all { ram(board + it) and 0x40 != 0 } shouldBe true
 }
 
 /** Both of the console's screens, as tiles. */

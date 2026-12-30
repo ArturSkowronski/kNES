@@ -65,7 +65,9 @@ abstract class Ace internal constructor(
             ProgramAce("Hammer time", "World 1-1. Every enemy is a Hammer Bro.", "hammer.asm"),
             ProgramAce("Straight to the Princess", "The end of 8-4, with the fight already won.", "princess.asm"),
             ProgramAce("Your words", "Your own text, and goombas.", "text.asm", takesText = true),
-            ProgramAce("Mario Snake", "Another game altogether. Start plays again.", "snake.asm")
+            ProgramAce("Mario Snake", "Another game altogether. Start plays again.", "snake.asm"),
+            ProgramAce("Mario Pong", "Up and down, first to seven. The computer is Luigi until the second pad moves him.", "pong.asm"),
+            ProgramAce("Mario Minesweeper", "A opens, B marks. The first one you open is safe.", "mines.asm")
         )
     }
 }
