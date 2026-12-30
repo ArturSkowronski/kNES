@@ -30,7 +30,7 @@
       <a href="#play">Connect Claude</a>
       <a href="#hack">Break a game</a>
       <a href="exploit.html">How it works</a>
-      <a href="https://github.com/ArturSkowronski/kNES">Source</a>
+      <a href="https://github.com/ArturSkowronski/kNES/tree/v3.13/knes-web">Source</a>
     </nav>
   </header>
 
@@ -43,11 +43,11 @@
           <a class="button primary" href="#play">Connect Claude</a>
           <a class="button" href="#hack">Break a game by hand</a>
         </div>
-        <p class="thanks">Thanks to Mikola Lysenko, Kan18, GTAce99 and the TASVideos community. <a href="#history">Read the history</a></p>
+        <p class="thanks">Mikola Lysenko published this hack. Thanks also to Kan18, GTAce99, Jameson Hodge and the TASVideos community. <a href="#history">Read the history</a></p>
       </div>
       <figure class="film">
         <video src="media/film.mp4" poster="media/film.jpg" width="512" height="480" muted loop playsinline aria-label="Recording: Mario breaks three bricks in World 1-2, the picture breaks, and the game becomes Snake, Pong and Minesweeper."></video>
-        <figcaption>Mario breaks three bricks. Then the same game is Snake. <a href="exploit.html">See how it works</a></figcaption>
+        <figcaption>Mario breaks three bricks. Then the same game is Snake. Claude wrote Snake. <a href="exploit.html">See how it works</a></figcaption>
       </figure>
     </section>
 
@@ -230,11 +230,16 @@
           <span class="nb">World 1-2</span> and finishes the game in 56.8 seconds. Kan18
           <a href="https://github.com/Kan18/smb1/blob/main/docs/memory-corruption.md">documented the first step</a> separately.
           Lysenko writes that it is not known who was first.</p></li>
-        <li><time>29 December 2026</time><p>We try the run in our emulator, kNES. It needs instructions that kNES does not have. We
-          add them, and the run works. Then we replace its ending with a program of 13 bytes. This program can read any
-          other program.</p></li>
-        <li><time>30 December 2026</time><p>We make Snake, Pong and Minesweeper. Then we make this page, so that you and Claude can
-          make more. We also make a small game with the same type of bug, so that you can break it by hand.</p></li>
+        <li><time>The same days</time><p>Other people put programs into the game. Megaforce shows
+          <a href="https://x.com/Megaforce_B1/status/2136153949921329456">Minesweeper</a>, Christian Sparks shows
+          <a href="https://x.com/csparks1919/status/2136194787359469905">Pong</a>, and Jameson Hodge makes Mario sing in
+          <a href="https://nice-pipes-rny88g.voyager.site/">NICE PIPES</a>. Will Echols runs
+          <a href="https://echo.ls/smb1-ace/">a neural network</a>.</p></li>
+        <li><time>29 December 2026</time><p>The run does not work in the kNES emulator, because some instructions are missing.
+          Claude adds them, and the run works. Then Claude replaces the ending with a program of 13 bytes that can read any
+          other program. NICE PIPES did this first.</p></li>
+        <li><time>30 December 2026</time><p>This page starts. Claude wrote the Snake, Pong and Minesweeper that you see here. It also
+          wrote a small game with the same type of bug, so that you can break it by hand.</p></li>
       </ol>
       <p class="after">Lysenko <a href="https://0fps.net/2026/12/30/finding-code-execution-in-world-1-2-of-super-mario-bros/">writes</a>
         that the run “has enabled a bunch of weird people to vibe code tacky ACE demos that I take no responsibility for”. This
@@ -272,7 +277,10 @@
       <h2>Thanks to</h2>
       <p>Recorded route and 57-second ending: <a href="https://github.com/mikolalysenko/ratnes">Mikola Lysenko</a>
         (<a href="licenses/route.txt">MIT</a>). The <a href="https://tasvideos.org/">TASVideos</a> community found the bugs
-        and the methods.
+        and the methods. The 13-byte program that reads the others: the idea is from
+        <a href="https://nice-pipes-rny88g.voyager.site/">NICE PIPES</a> by Jameson Hodge.
+        Snake, Pong and Minesweeper: written by Claude for this page. Megaforce and Christian Sparks showed their own
+        Minesweeper and Pong before.
         Mario-GPT: <a href="https://github.com/logitsml/mario-gpt">logitsml</a> (<a href="licenses/mario-gpt.txt">MIT</a>).
         Mario learns: <a href="https://github.com/paapa-kusi/smb1-ace-rl">paapa-kusi</a> (<a href="licenses/learn.txt">MIT</a>).</p>
       <p>Claude is a trademark of Anthropic, which has no part in this project.</p>

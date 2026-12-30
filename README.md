@@ -74,10 +74,11 @@ Reset on the way are refused.
 With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of fourteen
 things the game was never meant to do. Three are from December 2026, when this was discovered: the
 57-second ending, Mario-GPT, a language model that answers in 2 KB of RAM, and a Mario who
-learns World 1-1 by himself in 300 bytes of code. The others are
-ours: World -1, worlds past the last one, swimming in the sky, Bowser in place of every
+learns World 1-1 by himself in 300 bytes of code. The others were
+written by Claude for kNES: World -1, worlds past the last one, swimming in the sky, Bowser in place of every
 enemy, your own text, and three other games: Snake, Pong, in which the second pad plays Luigi
-if there is one, and Minesweeper. Pick one and press **Run it**
+if there is one, and Minesweeper. Megaforce and Christian Sparks showed a Minesweeper and a Pong
+of their own before. Pick one and press **Run it**
 when it is green, which is while the title screen waits with one player selected. kNES then
 plays Mario to a glitch in World 1-2 where the game executes what the pads say, types the
 program in through both of them, and hands your own pads back. Nothing is patched: it is all
@@ -97,7 +98,8 @@ The same menu is in [the browser version](knes-web/README.md), where **Run it** 
 and finds the title screen by itself. It also has an editor for programs of your own, and
 through WebMCP Claude Code can [write, run and play them there](knes-web/README.md#an-agent-at-the-pads).
 
-Our programs are 6502 assembly in `knes-ace/src/main/resources/ace`. The route to the
+The programs are 6502 assembly in `knes-ace/src/main/resources/ace`. The 13 bytes that read them in
+follow [NICE PIPES](https://nice-pipes-rny88g.voyager.site/) by Jameson Hodge. The route to the
 glitch and the ending come from [ratnes](https://github.com/mikolalysenko/ratnes),
 Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), and the learning Mario from
 [paapa-kusi](https://github.com/paapa-kusi/smb1-ace-rl), all MIT.
