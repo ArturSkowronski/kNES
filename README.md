@@ -71,9 +71,10 @@ Reset on the way are refused.
 
 ### Mario ACE
 
-With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of eleven
-things the game was never meant to do. Two are from December 2026, when this was discovered: the
-57-second ending and Mario-GPT, a language model that answers in 2 KB of RAM. The others are
+With *Super Mario Bros.* running, **Mario ACE** in the Compose UI opens a menu of twelve
+things the game was never meant to do. Three are from December 2026, when this was discovered: the
+57-second ending, Mario-GPT, a language model that answers in 2 KB of RAM, and a Mario who
+learns World 1-1 by himself in 300 bytes of code. The others are
 ours: World -1, worlds past the last one, swimming in the sky, Bowser in place of every
 enemy, your own text, a game of Snake. Pick one and press **Run it**
 when it is green, which is while the title screen waits with one player selected. kNES then
@@ -82,13 +83,19 @@ program in through both of them, and hands your own pads back. Nothing is patche
 button presses. Getting there takes a minute, or a few seconds with **Fast forward to the
 glitch**.
 
-**From a file** runs somebody else's tape (`.r08`) if it uses the same receiver as ours, as
-[NICE PIPES](https://nice-pipes-rny88g.voyager.site/) does. Only what comes after the glitch
+Mario learns by playing: COINS counts his tries, and from about the sixtieth he reaches the
+flagpole every time. That is most of an hour, or two or three minutes in fast forward, which
+goes on after the glitch for this one.
+
+**From a file** runs somebody else's tape (`.r08`) if it is loaded in one of the three ways
+we know: that of [NICE PIPES](https://nice-pipes-rny88g.voyager.site/), of the rickroll
+(`cut.r08`), or of raoneel's [smb_player](https://github.com/raoneel/smb_player). Only what comes after the glitch
 is taken from it, so it works even when its own route does not fit your dump of the game.
 
 Our programs are 6502 assembly in `knes-controllers/src/main/resources/ace`. The route to the
-glitch and the ending come from [ratnes](https://github.com/mikolalysenko/ratnes), and
-Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), both MIT.
+glitch and the ending come from [ratnes](https://github.com/mikolalysenko/ratnes),
+Mario-GPT from [logitsml](https://github.com/logitsml/mario-gpt), and the learning Mario from
+[paapa-kusi](https://github.com/paapa-kusi/smb1-ace-rl), all MIT.
 
 ## Project Structure
 

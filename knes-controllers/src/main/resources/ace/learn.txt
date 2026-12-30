@@ -1,0 +1,33 @@
+learn.asm and learn-agent.inc are smb1-ace-rl, a Q-learning agent that lives in the RAM
+Super Mario Bros. does not use.
+
+  https://github.com/paapa-kusi/smb1-ace-rl
+
+learn-agent.inc is its src/rl_agent.asm, which is the readable version, after its
+tools/scatter.py has cut it into the free bytes. Changed for kNES: the way in, so that it
+also works in a dump with another title menu, the wipe of $0700 for the same reason, and
+so also where the pieces are. It learns what the original learns, move for move.
+
+It is used under this licence:
+
+MIT License
+
+Copyright (c) 2026 paapa-kusi
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -54,7 +54,7 @@ private val GREEN = Color(0xFF1B7F3B)
 private val AMBER = Color(0xFFB26A00)
 
 private val WIDTH = 320.dp
-private val HEIGHT = 680.dp
+private val HEIGHT = 700.dp
 
 /** Right of [main], or as far right as the screen goes. */
 internal fun beside(main: WindowState): WindowPosition {
@@ -169,7 +169,7 @@ fun AcePanel(
                     Text("Choose an .r08 tape")
                 }
                 Text(
-                    tapeError ?: tape?.title ?: "NICE PIPES, for one",
+                    tapeError ?: tape?.title ?: "NICE PIPES, a rickroll, smb_player",
                     style = MaterialTheme.typography.caption,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -253,7 +253,7 @@ fun AcePanel(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(fastForward, onCheckedChange = null, modifier = Modifier.padding(8.dp))
-            Text("Fast forward to the glitch", style = MaterialTheme.typography.caption)
+            Text(if (toRun?.takesHours == true) "Fast forward, also after the glitch" else "Fast forward to the glitch", style = MaterialTheme.typography.caption)
         }
     }
 }

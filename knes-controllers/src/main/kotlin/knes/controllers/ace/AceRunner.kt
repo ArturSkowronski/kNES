@@ -49,7 +49,7 @@ interface AceControls {
     /** How much of the route is behind us, from 0 to 1. */
     val progress: Float
 
-    /** Whether to hurry through the part that Mario plays. */
+    /** Whether to hurry through the part that Mario plays, and through what [Ace.takesHours]. */
     var fastForward: Boolean
 
     /** @return false when this is not the moment, and then nothing happens. */
@@ -73,7 +73,7 @@ class AceRunner(
     private val isRunning: () -> Boolean = { nes.isRunning }
 ) : AceControls {
 
-    private class Attempt(val length: Int) {
+    private class Attempt(val length: Int, val takesHours: Boolean) {
         @Volatile var at = -1
         @Volatile var failed = false
     }
@@ -108,7 +108,7 @@ class AceRunner(
     override fun run(ace: Ace, text: String): Boolean {
         if (stage != Stage.READY) return false
         val tape = ace.tape(text, nes::readByte)
-        val now = Attempt(tape.movie.length)
+        val now = Attempt(tape.movie.length, ace.takesHours)
         attempt = now
         player.playWhen(tape.movie, startWhen = { isTitleScreen() && nes.readByte(PERIOD) == RIGHT_FRAME }) { at ->
             if (attempt === now) {
@@ -129,7 +129,8 @@ class AceRunner(
         nes.fastForward = false
     }
 
-    private fun hurries(now: Attempt) = fastForward && now.at in 0 until AceTape.glitchAt
+    private fun hurries(now: Attempt) =
+        fastForward && (now.at in 0 until AceTape.glitchAt || now.takesHours && now.at >= now.length - 1)
 
     private fun isTitleScreen() = nes.readByte(MODE) == 0 && nes.readByte(MODE_TASK) == MENU &&
         nes.readByte(DEMO_TIMER) > 1 && nes.readByte(PLAYERS) == 0 && nes.readByte(SECOND_QUEST) == 0

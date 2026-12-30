@@ -20,8 +20,14 @@ import java.io.File
  * Something to do to Super Mario Bros. once it runs our code.
  *
  * @property takesText whether it shows a line the player has typed.
+ * @property takesHours whether fast forward should go on once it runs.
  */
-abstract class Ace internal constructor(val title: String, val summary: String, val takesText: Boolean = false) {
+abstract class Ace internal constructor(
+    val title: String,
+    val summary: String,
+    val takesText: Boolean = false,
+    val takesHours: Boolean = false
+) {
 
     /**
      * What to press for it.
@@ -50,6 +56,7 @@ abstract class Ace internal constructor(val title: String, val summary: String, 
         val ALL: List<Ace> = listOf(
             RecordAce,
             MarioGptAce,
+            LearnAce,
             ProgramAce("World -1", "The Minus World, without the wall trick.", "world.asm", worlds = listOf(35)),
             ProgramAce("Lost worlds", "World J, Q, U or stranger. A different one each time.", "world.asm", worlds = LOST_WORLDS),
             ProgramAce("Swim in the sky", "World 1-1 is under water, and nobody told the clouds. Tap A.", "swim.asm"),
@@ -63,16 +70,26 @@ abstract class Ace internal constructor(val title: String, val summary: String, 
     }
 }
 
-/** One that goes in through our receiver, so whether that got there says it all. */
-abstract class LoadedAce internal constructor(title: String, summary: String, takesText: Boolean = false) :
-    Ace(title, summary, takesText) {
+/** One that goes in through a receiver, so whether that got there says it all. */
+abstract class LoadedAce internal constructor(
+    title: String,
+    summary: String,
+    takesText: Boolean = false,
+    takesHours: Boolean = false
+) : Ace(title, summary, takesText, takesHours) {
 
-    internal abstract fun movie(text: String): InputMovie
+    internal open val receiver get() = AceTape.ours
 
-    final override fun tape(text: String, rom: (Int) -> Int) = Tape(movie(text), AceTape.receiverReadyAt) { ram ->
-        AceTape.receiverCode.withIndex().all { (i, byte) -> ram(AceTape.RECEIVER + i) == byte }
+    internal abstract fun movie(text: String, rom: (Int) -> Int): InputMovie
+
+    final override fun tape(text: String, rom: (Int) -> Int) = Tape(movie(text, rom), receiver.readyAt) { ram ->
+        receiver.code.withIndex().all { (i, byte) -> ram(receiver.at + i) == byte }
     }
 }
+
+private fun assemble(source: String, values: Map<String, Int>, data: Map<String, ByteArray> = emptyMap()): ByteArray =
+    Assembler(include = { AceTape.resource(it).readText() }, data, values)
+        .assemble(AceTape.resource(source).readText(), AceTape.PROGRAM_START, AceTape.PROGRAM_END)
 
 /**
  * A program of ours.
@@ -89,13 +106,13 @@ class ProgramAce internal constructor(
 ) : LoadedAce(title, summary, takesText) {
 
     /** The bytes for `$0200-$07FF`. */
-    fun program(text: String = "", pick: (List<Int>) -> Int = { it.random() }): ByteArray = Assembler(
-        include = { AceTape.resource(it).readText() },
-        data = if (takesText) mapOf("TEXT" to Tiles.of(clean(text).ifBlank { DEFAULT_TEXT })) else emptyMap(),
-        values = if (worlds.isEmpty()) emptyMap() else mapOf("WORLD" to pick(worlds))
-    ).assemble(AceTape.resource(source).readText(), AceTape.PROGRAM_START, AceTape.PROGRAM_END)
+    fun program(text: String = "", pick: (List<Int>) -> Int = { it.random() }): ByteArray = assemble(
+        source,
+        values = if (worlds.isEmpty()) emptyMap() else mapOf("WORLD" to pick(worlds)),
+        data = if (takesText) mapOf("TEXT" to Tiles.of(clean(text).ifBlank { DEFAULT_TEXT })) else emptyMap()
+    )
 
-    override fun movie(text: String) = AceTape.of(program(text))
+    override fun movie(text: String, rom: (Int) -> Int) = AceTape.of(program(text))
 }
 
 /**
@@ -141,7 +158,7 @@ private object MarioGptAce : LoadedAce("Mario-GPT", "An AI in 2 KB. Arrows and A
     private const val ITS_LOADER = 0x0600
     private const val ITS_LOADER_SIZE = 0x200
 
-    override fun movie(text: String): InputMovie {
+    override fun movie(text: String, rom: (Int) -> Int): InputMovie {
         val all = AceTape.resource("mario-gpt.bin").readBytes()
         val program = ByteArray(AceTape.PROGRAM_END - AceTape.PROGRAM_START)
         byteArrayOf(0x4C, 0x00, (ITS_LOADER shr 8).toByte()).copyInto(program, AceTape.ENTRY - AceTape.PROGRAM_START)
@@ -151,28 +168,57 @@ private object MarioGptAce : LoadedAce("Mario-GPT", "An AI in 2 KB. Arrows and A
 }
 
 /**
+ * Mario learns World 1-1 by himself: smb1-ace-rl by paapa-kusi, see learn.txt.
+ *
+ * The game looks up what to do in a table of four and does not check the number, so with
+ * the right one it finds the agent in RAM instead. Which one that is depends on the dump.
+ */
+private object LearnAce : LoadedAce(
+    "Mario learns", "He knows nothing and plays 1-1 until he does. COINS counts his tries.", takesHours = true
+) {
+    private const val TABLE = 0x8218
+
+    /** Where the agent has an entrance, in learn-agent.inc. */
+    private val ENTRANCES = listOf(0x076B, 0x0766)
+
+    /** The number in the original's dump. */
+    private const val USUAL = 0x46
+
+    override fun movie(text: String, rom: (Int) -> Int): InputMovie {
+        fun leadsTo(mode: Int) = rom(TABLE + 2 * mode) or (rom(TABLE + 2 * mode + 1) shl 8)
+        val mode = (listOf(USUAL) + (4..0x7F)).firstOrNull { leadsTo(it) in ENTRANCES } ?: USUAL
+        return AceTape.of(program(mode))
+    }
+
+    private fun program(mode: Int) = assemble("learn.asm", mapOf("OPERMODE" to mode))
+}
+
+/**
  * Somebody else's tape, made for another route to the same glitch.
  *
- * The first tapes of December 2026 share a receiver, and so does ours. What such a tape
- * says to the receiver is taken from it, and said after our route.
+ * What such a tape types in first is one of three receivers that we know. We type the same
+ * one after our route, and then what the tape has for it.
  */
-class FileAce private constructor(title: String, private val said: ByteArray) : LoadedAce(title, "") {
+class FileAce private constructor(
+    title: String,
+    override val receiver: AceTape.Receiver,
+    private val said: ByteArray
+) : LoadedAce(title, "") {
 
-    override fun movie(text: String) = AceTape.ofReceived(said)
+    override fun movie(text: String, rom: (Int) -> Int) = AceTape.routeThen(receiver.typed, said)
 
     companion object {
-        /** @throws MovieFormatException when there is nothing in [file] for the receiver. */
+        /** @throws MovieFormatException when there is nothing in [file] for a receiver. */
         fun read(file: File): FileAce {
             val movie = InputMovie.read(file)
-            val start = (0 until movie.length).firstOrNull { AceTape.startsReceiver(movie.first(it), movie.second(it)) }
-            if (movie.clock != InputMovie.Clock.STROBE || start == null || start == movie.length - 1) {
-                throw MovieFormatException("${file.name} is not a tape that loads the way ours do")
-            }
-            val said = ByteArray(2 * (movie.length - start - 1)) {
-                val at = start + 1 + it / 2
+            val (receiver, jump) = AceTape.receivers.firstNotNullOfOrNull { r -> AceTape.jumpTo(r, movie)?.let { r to it } }
+                ?.takeIf { (_, jump) -> movie.clock == InputMovie.Clock.STROBE && jump < movie.length - 1 }
+                ?: throw MovieFormatException("${file.name} is not a tape that loads in a way we know")
+            val said = ByteArray(2 * (movie.length - jump - 1)) {
+                val at = jump + 1 + it / 2
                 (if (it % 2 == 0) movie.first(at) else movie.second(at)).toByte()
             }
-            return FileAce(file.name, said)
+            return FileAce(file.name, receiver, said)
         }
     }
 }
